@@ -76,10 +76,11 @@ fi
 if [[ -f "$FAKE/needle" ]]; then
     { grep -rlF --exclude-dir=fake -f "$FAKE/needle" -- "$(dirname "$FAKE")" || true; } >> "$FAKE/curl.secret-files"
 fi
-out=""; url=""
+out=""; url=""; wfmt=""
 while (( $# )); do
     case "$1" in
         -o) out="$2"; shift 2 ;;
+        -w) wfmt="$2"; shift 2 ;;
         -H) [[ "$2" == @* ]] && cat "${2#@}" >> "$FAKE/curl.headers"; shift 2 ;;
         --retry|--retry-delay|--connect-timeout|--speed-limit|--speed-time|--proto|--max-redirs) shift 2 ;;
         -*) shift ;;
@@ -87,7 +88,12 @@ while (( $# )); do
     esac
 done
 echo "curl $url" >> "$FAKE/calls"
-[[ -f "$FAKE/curl-fails" ]] && exit 22
+# -w '%{http_code}': the status of the answer; $FAKE/curl-status — the distribution
+# answers that (401, 404…), curl -f exits 22; $FAKE/curl-fails — no answer at all (000).
+code(){ [[ "$wfmt" != '%{http_code}' ]] || printf '%s' "$1"; }
+[[ -f "$FAKE/curl-fails" ]] && { code 000; exit 7; }
+[[ -f "$FAKE/curl-status" ]] && { code "$(cat "$FAKE/curl-status")"; exit 22; }
+code 200
 case "$url" in
     *_amd64.deb) src="$FAKE/deb-amd64" ;;
     *_arm64.deb) src="$FAKE/deb-arm64" ;;
@@ -175,7 +181,8 @@ PY
 eq "schema" cream/v1 "$(manifest 'm["schema"]')"
 eq "name" stvor-agent "$(manifest 'm["name"]')"
 check "version — 4.x (patch поднимает agent-bump)" grep -qE '^4\.[0-9]+\.[0-9]+$' <<< "$(manifest 'm["version"]')"
-eq "cream" '>=1.0.0' "$(manifest 'm["cream"]')"
+# 1.6.0: the hooks get the base and the key of the source (CREAM_SOURCE_DIST, CREAM_SOURCE_TOKEN).
+eq "cream" '>=1.6.0' "$(manifest 'm["cream"]')"
 eq "arch" "['amd64', 'arm64']" "$(manifest 'm["platform"]["arch"]')"
 # Jetson Nano (L4T R32) is Ubuntu 20.04: the agent is a static Go binary, its
 # unit (Type=exec, ProtectClock) needs systemd >= 245 — focal has 245.
@@ -367,10 +374,11 @@ check "раздача и зеркало — отказ" test "$rc" -ne 0
 check "раздача и зеркало — причина" grep -q 'взаимоисключ' <<< "$out"
 eq "раздача и зеркало — без сети" "" "$(net)"
 new_root; cp "$FAKE/deb-amd64" "$TMP/local.deb"
+# A local .deb names exactly what goes on; a DIST or MIRROR next to it (the cream
+# domain keeps the ones of the build) is ignored with a line, not a refusal.
 out="$(hook install STVOR_AGENT_DIST="$DIST" STVOR_AGENT_DEB="$TMP/local.deb" 2>&1)"; rc=$?
-check "раздача и .deb — отказ" test "$rc" -ne 0
-check "раздача и .deb — причина" grep -q 'взаимоисключ' <<< "$out"
-eq "раздача и .deb — dpkg не звался" "" "$(installed)"
+eq "раздача и .deb — .deb главнее, без сети" "0 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$rc $(calls)"
+check "раздача и .deb — строка, что раздача не используется" grep -qF 'STVOR_AGENT_DIST не используется' <<< "$out"
 # https only (the key goes there): http or a stray character — a refusal before any network.
 for bad in http://portal.example.org/dist 'https://portal.example.org/dist?x=1' 'https://u@portal.example.org/dist'; do
     new_root
@@ -408,11 +416,14 @@ out="$(hook install STVOR_AGENT_DEB="$TMP/nope.deb" 2>&1)"; rc=$?
 check "STVOR_AGENT_DEB нет файла — отказ" test "$rc" -ne 0
 eq "STVOR_AGENT_DEB нет файла — сеть не трогалась" "" "$(net)"
 
-new_root
+new_root; cp "$FAKE/deb-amd64" "$TMP/local.deb"
 out="$(hook install STVOR_AGENT_DEB="$TMP/local.deb" STVOR_AGENT_MIRROR="$MIRROR" 2>&1)"; rc=$?
-check "STVOR_AGENT_DEB вместе с зеркалом — отказ" test "$rc" -ne 0
-check "STVOR_AGENT_DEB вместе с зеркалом — текст" grep -q 'взаимоисключ' <<< "$out"
-eq "STVOR_AGENT_DEB вместе с зеркалом — ничего не сделано" "" "$(calls)"
+eq "STVOR_AGENT_DEB вместе с зеркалом — .deb главнее, без сети" "0 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$rc $(calls)"
+check "STVOR_AGENT_DEB вместе с зеркалом — строка" grep -qF 'STVOR_AGENT_MIRROR не используется' <<< "$out"
+# The key file of a build next to a local .deb is not read (no download, no key).
+new_root; printf 'sbk_a b\n' > "$ROOT/tmp/bad.key"; cp "$FAKE/deb-amd64" "$TMP/local.deb"
+hook install STVOR_AGENT_DEB="$TMP/local.deb" STVOR_AGENT_DIST="$DIST" STVOR_AGENT_AUTH_FILE="$ROOT/tmp/bad.key" >/dev/null 2>&1; rc=$?
+eq "STVOR_AGENT_DEB с раздачей и файлом ключа — ключ не читается" "0 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$rc $(calls)"
 
 new_root
 check_not "зеркало с кавычкой — отказ" hook install STVOR_AGENT_MIRROR='https://x"y/dist' 2>/dev/null
@@ -577,6 +588,122 @@ hook upgrade CREAM_PREV_VERSION=3.1.0 STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA2
 eq "upgrade, systemd — teleport-apps.service не трогается" "0 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64 " \
     "$rc $(installed) $(grep '^systemctl' "$FAKE/calls")"
 check_not "в коде обёртки нет запуска teleport-apps.service" grep -qE "systemctl[^#]*teleport-apps" "$EXT/files/agent.sh" "$EXT"/hooks/*
+
+echo "== источник cream: база и ключ (cream >= 1.6.0, Stvor Р14) =="
+# The extension installed from a source with a base (and a key): cream gives the
+# install/upgrade hooks CREAM_SOURCE_NAME, CREAM_SOURCE_DIST and CREAM_SOURCE_TOKEN.
+# Nothing explicit — the .deb from <base>/stvor-agent/v<version>/, the key as the
+# bearer on the stdin of curl, https only, the redirect too.
+SKEY=sbk_SoUrCeKeY0123456789abcdefghijklmnopqrstuvwxyz-_AB
+SRC_NOKEY=(CREAM_SOURCE_NAME=stvor CREAM_SOURCE_DIST="$DIST")
+SRC_ENV=("${SRC_NOKEY[@]}" CREAM_SOURCE_TOKEN="$SKEY")
+new_root; printf '%s' "$SKEY" > "$FAKE/needle"
+out="$(hook install "${SRC_ENV[@]}" 2>&1)"; rc=$?
+eq "источник с ключом — код 0" 0 "$rc"
+eq "источник с ключом — .deb с базы источника по версии пина" \
+    "curl $DIST/stvor-agent/v4.0.0/stvor-agent_4.0.0_amd64.deb
+dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$(calls)"
+eq "источник с ключом — Authorization: Bearer" "Authorization: Bearer $SKEY" "$(cat "$FAKE/curl.headers" 2>/dev/null)"
+check "источник с ключом — заголовок со stdin (-H @-)" grep -qF -- ' -H @- ' "$FAKE/curl.argv"
+check "источник с ключом — только https, и в редиректе" grep -qF -- '--proto =https --proto-redir =https' "$FAKE/curl.argv"
+check_not "источник с ключом — не в argv curl" grep -qF -- "$SKEY" "$FAKE/curl.argv"
+check_not "источник с ключом — не в окружении curl и dpkg" grep -qF -- "$SKEY" "$FAKE/curl.env" "$FAKE/dpkg.env"
+check_not "источник с ключом — не в журнале хука" grep -qF -- "$SKEY" <<< "$out"
+check "источник с ключом — файлы под корнем проверены во время curl" test -f "$FAKE/curl.secret-files"
+eq "источник с ключом — во время curl ни одного файла с ключом" "" "$(cat "$FAKE/curl.secret-files" 2>/dev/null)"
+check_not "источник с ключом — после хука ни одного файла с ключом" grep -rqF --exclude-dir=fake -- "$SKEY" "$ROOT"
+check "источник с ключом — журнал называет источник" grep -qF 'источника stvor' <<< "$out"
+# arm64 and the explicit pair — the same base, the version of the pair.
+new_root; echo arm64 > "$FAKE/arch"
+hook install "${SRC_ENV[@]}" >/dev/null 2>&1
+eq "источник, arm64 — свой файл" "curl $DIST/stvor-agent/v4.0.0/stvor-agent_4.0.0_arm64.deb" "$(net)"
+new_root; echo "fake stvor-agent 4.1.0" > "$FAKE/deb-amd64"
+hook install "${SRC_ENV[@]}" STVOR_AGENT_VERSION=4.1.0 \
+    STVOR_AGENT_SHA256="$(sha256sum < "$FAKE/deb-amd64" | cut -d' ' -f1)" >/dev/null 2>&1; rc=$?
+eq "источник, явная пара — её каталог на базе" "0 curl $DIST/stvor-agent/v4.1.0/stvor-agent_4.1.0_amd64.deb" "$rc $(net)"
+# Without the key (no key in auth.d, or its file gone — cream warns): not an error,
+# the download without the header (Р13).
+new_root
+out="$(hook install "${SRC_NOKEY[@]}" 2>&1)"; rc=$?
+eq "источник без ключа — код 0, с базы" "0 curl $DIST/stvor-agent/v4.0.0/stvor-agent_4.0.0_amd64.deb" "$rc $(net)"
+check_not "источник без ключа — без заголовка" test -s "$FAKE/curl.headers"
+check "источник без ключа — только https" grep -qF -- '--proto =https --proto-redir =https' "$FAKE/curl.argv"
+# Without the base: the default source (the GitHub release); a key without a base has
+# no destination and never leaves (cream does not pass it, the hook does not use it).
+new_root
+hook install CREAM_SOURCE_NAME=stvor CREAM_SOURCE_TOKEN="$SKEY" >/dev/null 2>&1; rc=$?
+eq "источник без базы — релиз GitHub" "0 curl $GH/v4.0.0/stvor-agent_4.0.0_amd64.deb" "$rc $(net)"
+check_not "источник без базы — ключ не уходит" test -s "$FAKE/curl.headers"
+# 401/403 of the distribution: a refusal that names the cause, the key not in it.
+for st in 401 403; do
+    new_root; echo "$st" > "$FAKE/curl-status"
+    out="$(hook install "${SRC_ENV[@]}" 2>&1)"; rc=$?
+    check "источник, $st — отказ" test "$rc" -ne 0
+    check "источник, $st — причина с кодом" grep -qF "HTTP $st" <<< "$out"
+    check "источник, $st — подсказка про ключ источника" grep -qF 'ключ источника stvor не принят' <<< "$out"
+    check_not "источник, $st — ключа нет в выводе" grep -qF -- "$SKEY" <<< "$out"
+    eq "источник, $st — dpkg не звался" "" "$(installed)"
+    check_not "источник, $st — рабочий каталог убран" workdir_left
+done
+new_root; echo 401 > "$FAKE/curl-status"
+out="$(hook install "${SRC_NOKEY[@]}" 2>&1)"; rc=$?
+check "источник без ключа, 401 — отказ" test "$rc" -ne 0
+check "источник без ключа, 401 — подсказка: ключа нет" grep -qF 'у источника stvor нет ключа' <<< "$out"
+new_root; echo 404 > "$FAKE/curl-status"
+out="$(hook install "${SRC_ENV[@]}" 2>&1)"; rc=$?
+check "источник, 404 — отказ с кодом" grep -qF 'HTTP 404' <<< "$out"
+# Explicit keys win over the source; the source key goes nowhere then.
+new_root
+hook install "${SRC_ENV[@]}" STVOR_AGENT_DIST=https://other.example.org/dist >/dev/null 2>&1; rc=$?
+eq "явный DIST главнее источника" "0 curl https://other.example.org/dist/stvor-agent/v4.0.0/stvor-agent_4.0.0_amd64.deb" "$rc $(net)"
+check_not "явный DIST — ключ источника туда не уходит" test -s "$FAKE/curl.headers"
+new_root
+hook install "${SRC_ENV[@]}" STVOR_AGENT_MIRROR="$MIRROR" >/dev/null 2>&1
+eq "явное зеркало главнее источника" "curl $MIRROR/stvor-agent_4.0.0_amd64.deb" "$(net)"
+check_not "явное зеркало — ключ источника туда не уходит" test -s "$FAKE/curl.headers"
+new_root; cp "$FAKE/deb-amd64" "$TMP/local.deb"
+hook install "${SRC_ENV[@]}" STVOR_AGENT_DEB="$TMP/local.deb" >/dev/null 2>&1; rc=$?
+eq "явный .deb главнее источника — без сети" "0 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$rc $(calls)"
+# The base and the key are checked before any network; the key is not echoed.
+for bad in http://portal.example.org/dist 'https://u@portal.example.org/dist' 'https://portal.example.org/dist?k=1'; do
+    new_root
+    out="$(hook install CREAM_SOURCE_NAME=stvor CREAM_SOURCE_DIST="$bad" 2>&1)"; rc=$?
+    check "база источника $bad — отказ" test "$rc" -ne 0
+    eq "база источника $bad — без сети" "" "$(net)"
+    check "база источника $bad — причина" grep -qF 'CREAM_SOURCE_DIST' <<< "$out"
+done
+for bad in 'sbk_a b' "$(kkey 15)" "$(kkey 513)"; do
+    new_root
+    out="$(hook install "${SRC_NOKEY[@]}" CREAM_SOURCE_TOKEN="$bad" 2>&1)"; rc=$?
+    check "ключ источника не того вида (${#bad}) — отказ" test "$rc" -ne 0
+    eq "ключ источника не того вида (${#bad}) — без сети" "" "$(net)"
+    check_not "ключ источника не того вида (${#bad}) — значение не в журнале" grep -qF -- "$bad" <<< "$out"
+done
+# An odd name of the source is not echoed as is.
+new_root; echo 401 > "$FAKE/curl-status"
+out="$(hook install CREAM_SOURCE_NAME='x;$(id)' CREAM_SOURCE_DIST="$DIST" 2>&1)"
+check_not "имя источника не того вида — не в журнале" grep -qF 'x;$(id)' <<< "$out"
+# The pin is for the first install only, from the source too (part 1).
+new_root; echo 3.1.0 > "$FAKE/installed"
+hook upgrade "${SRC_ENV[@]}" >/dev/null 2>&1; rc=$?
+eq "стоит, источник с ключом, версии нет — ничего" "0 " "$rc $(calls)"
+# The key never reaches a child: not in argv or environment of curl, dpkg, stvor-agent.
+new_root
+hook install "${SRC_ENV[@]}" >/dev/null 2>&1
+check_not "ключ источника — ни в argv, ни в окружении фейков" grep -rqF -- "$SKEY" "$FAKE"/*.argv "$FAKE"/*.env
+
+echo "== назначение после сборки: ключи установки из домена cream =="
+# cream keeps the install keys in the domain and hands them to every later hook: the
+# pair and the .deb of an applied assignment, the file long gone. A repeat with the same
+# version — nothing to do, not a refusal of the missing file.
+new_root; echo 4.1.0 > "$FAKE/installed"
+out="$(hook upgrade STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$X" STVOR_AGENT_DEB="$TMP/gone.deb" 2>&1)"; rc=$?
+eq "стоит назначенная версия, .deb назначения удалён — код 0, ничего" "0 " "$rc $(calls)"
+check "стоит назначенная версия — строка" grep -q 'уже установлен' <<< "$out"
+new_root; echo 4.0.0 > "$FAKE/installed"
+out="$(hook upgrade STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$X" STVOR_AGENT_DEB="$TMP/gone.deb" 2>&1)"; rc=$?
+check "стоит другая версия, .deb назначения удалён — отказ" test "$rc" -ne 0
+check "стоит другая версия, .deb назначения удалён — причина" grep -qF 'файла нет' <<< "$out"
 
 echo "== upgrade =="
 new_root; echo 3.1.0 > "$FAKE/installed"
@@ -776,6 +903,32 @@ r cream remove stvor-agent; res $? "cream remove stvor-agent"
 [ ! -e $f ]; res $? "drop-in убран remove"
 grep -qx disable /tmp/stvor-agent.calls; res $? "remove звал stvor-agent disable"
 ! dpkg-query -W -f="\${Status}" stvor-agent 2>/dev/null | grep -q "^install ok installed"; res $? "пакет снят"
+# Stvor Р14 and the install keys cream keeps in the domain (and hands to every later
+# hook): an image put the package on and keeps STVOR_AGENT_DIST of its build; the
+# package in place and no version — nothing, no network.
+dpkg -i /tmp/stvor-agent_4.0.0_amd64.deb >/dev/null 2>&1
+r cream install stvor-agent STVOR_AGENT_VERSION= STVOR_AGENT_SHA256= STVOR_AGENT_DEB= STVOR_AGENT_DIST=https://portal.invalid/dist
+res $? "стоит пакет, раздача сборки без версии — install без сети"
+grep -q "только для первой установки" /tmp/out; res $? "стоит пакет — пин не применяется"
+# The assignment as the agent passes it (the pair, the .deb, MIRROR cleared): the DIST
+# of the build is still in the domain and reaches the hook next to the .deb.
+sed -i s/4.0.0/4.0.1/ $d/DEBIAN/control; dpkg-deb --root-owner-group -b $d /tmp/b.deb >/dev/null
+s1=$(sha256sum /tmp/b.deb | cut -d" " -f1)
+r cream install stvor-agent STVOR_AGENT_VERSION=4.0.1 STVOR_AGENT_SHA256=$s1 STVOR_AGENT_DEB=/tmp/b.deb STVOR_AGENT_MIRROR=
+res $? "назначение с .deb при раздаче сборки в домене — ставится"
+grep -q "STVOR_AGENT_DIST не используется" /tmp/out; res $? "раздача сборки из домена дошла до хука и не мешает"
+[ "$(dpkg-query -W -f="\${Version}" stvor-agent)" = 4.0.1 ]; res $? "стоит назначенная 4.0.1"
+# The .deb of the applied assignment is gone; the domain still names it.
+mv /tmp/b.deb /tmp/b.gone
+r cream install --reinstall stvor-agent; res $? "хук с .deb прежнего назначения из домена, файла нет — код 0"
+r cream remove --purge stvor-agent; res $? "cream remove --purge"
+# A source with a base and a key (cream >= 1.6.0): cream hands both to the hook; the key
+# is not in the output. No network here — the download itself fails.
+printf "%s\n" sbk_ContainerKey0123456789abcdef | cream source add keyed --path /tmp/cat --dist https://portal.invalid/dist --auth-stdin --sync >/tmp/out 2>&1
+res $? "source add с базой и ключом"
+cream install keyed/stvor-agent >/tmp/out 2>&1; [ $? -ne 0 ]; res $? "install из источника с базой идёт на базу (сети нет — отказ)"
+grep -q "раздача источника keyed, с ключом источника" /tmp/out; res $? "хук получил базу и ключ источника"
+! grep -q ContainerKey /tmp/out; res $? "ключа источника нет в выводе"
 true'
     out="$(docker run --rm --network none -v "$cream_deb:/cream.deb:ro" -v "$CAT:/src:ro" \
         debian:12 sh -c "$inner" 2>&1)"
@@ -786,7 +939,7 @@ true'
             "CHECK fail "*) bad "cream: ${line#CHECK fail }"; n=$((n + 1)) ;;
         esac
     done <<< "$out"
-    eq "cream: все проверки контейнера отработали" 18 "$n"
+    eq "cream: все проверки контейнера отработали" 29 "$n"
     if (( fail )); then
         printf '%s\n' "$out" | grep -v '^CHECK ok ' >&3
     fi

@@ -15,8 +15,8 @@
 #       pair or of the catalog pin — a raise of the pin needs no new address
 #   STVOR_AGENT_MIRROR  deprecated: base URL, the file lies flat: <base>/<deb name>
 #       (an address with the version in it breaks on every raise of the pin)
-#   STVOR_AGENT_DEB     absolute path of a local .deb (offline); DIST, MIRROR and
-#       DEB exclude each other
+#   STVOR_AGENT_DEB     absolute path of a local .deb (offline, an assignment of the
+#       portal); it wins over DIST and MIRROR, which exclude each other
 #   STVOR_AGENT_AUTH_FILE  absolute path of a file with the bearer of the mirror
 #       (the key of the builder sbk_ of the portal /dist, a build secret): sent as
 #       `Authorization: Bearer` on the stdin of curl (curl -H @-) — never in argv,
@@ -24,6 +24,10 @@
 #       the disk and in an image built from it); only to an https
 #       STVOR_AGENT_DIST or STVOR_AGENT_MIRROR, https in the redirect too. No file (a later upgrade
 #       without the secret) — a warning and the download without it.
+#   CREAM_SOURCE_NAME, CREAM_SOURCE_DIST, CREAM_SOURCE_TOKEN  (cream >= 1.6.0) the
+#       cream source the extension comes from, its base and its key: with none of
+#       DEB, DIST and MIRROR the .deb is <base>/stvor-agent/v<version>/<deb name>, the
+#       key the bearer on the stdin of curl, https only; no key — without it
 #   default source — the GitHub release of the version
 # The labels token is never an input here: `stvor-agent enable` takes it on
 # stdin. Children (curl, dpkg, stvor-agent) get a minimal environment of their
@@ -111,10 +115,29 @@ sa_select(){
 
 # sa_check_source: STVOR_AGENT_DIST, STVOR_AGENT_MIRROR and STVOR_AGENT_DEB, before
 # any network.
+#
+# Sets SA_DIST (the distribution: STVOR_AGENT_DIST or the base of the cream
+# source), SA_SOURCE (the name of the cream source whose base it is, empty — none)
+# and SA_BEARER. In this order:
+#   1. STVOR_AGENT_DEB — the local file names exactly what goes on (its sum is
+#      checked): a STVOR_AGENT_DIST or STVOR_AGENT_MIRROR next to it is not used, a
+#      line and not a refusal — the cream domain keeps the install keys of the
+#      build and hands them to every later hook, next to the .deb of an assignment;
+#      no download, no key read;
+#   2. STVOR_AGENT_DIST or STVOR_AGENT_MIRROR (one of them) with STVOR_AGENT_AUTH_FILE;
+#   3. the base of the cream source the extension comes from (cream >= 1.6.0,
+#      ADR 0006 of cream, Р6): CREAM_SOURCE_DIST with the key CREAM_SOURCE_TOKEN —
+#      the bearer only to that https base; no key — the download without it (Р13);
+#   4. the GitHub release. A key without a base has no destination and is not used.
 sa_check_source(){
-    local mirror="${STVOR_AGENT_MIRROR:-}" deb="${STVOR_AGENT_DEB:-}" dist="${STVOR_AGENT_DIST:-}" src
-    if [[ -n "$deb" && ( -n "$mirror" || -n "$dist" ) ]]; then
-        sa_die "STVOR_AGENT_DEB взаимоисключающий с STVOR_AGENT_DIST и STVOR_AGENT_MIRROR — задайте один"
+    local mirror="${STVOR_AGENT_MIRROR:-}" deb="${STVOR_AGENT_DEB:-}" dist="${STVOR_AGENT_DIST:-}" src k=""
+    SA_DIST="" SA_SOURCE="" SA_BEARER=""
+    if [[ -n "$deb" ]]; then
+        [[ -z "$dist" ]] || sa_log "STVOR_AGENT_DIST не используется: задан STVOR_AGENT_DEB"
+        [[ -z "$mirror" ]] || sa_log "STVOR_AGENT_MIRROR не используется: задан STVOR_AGENT_DEB"
+        [[ "$deb" == /* ]] || sa_die "STVOR_AGENT_DEB=$deb: нужен абсолютный путь"
+        [[ -f "$deb" ]] || sa_die "STVOR_AGENT_DEB=$deb: файла нет"
+        return 0
     fi
     [[ -z "$mirror" || "$mirror" =~ $RE_SA_URL ]] || sa_die "STVOR_AGENT_MIRROR='$mirror': ожидали http(s) URL"
     if [[ -n "$dist" ]]; then
@@ -124,23 +147,40 @@ sa_check_source(){
         sa_log "STVOR_AGENT_MIRROR устарел: адрес с версией ломается на подъёме пина — задайте STVOR_AGENT_DIST=https://<домен>/dist"
     fi
     src="${dist:-$mirror}"
-    SA_BEARER=""
+    SA_DIST="$dist"
     if [[ -n "$src" && -n "${STVOR_AGENT_AUTH_FILE:-}" ]]; then
         if [[ -s "$STVOR_AGENT_AUTH_FILE" ]]; then
-            IFS= read -r SA_BEARER < "$STVOR_AGENT_AUTH_FILE" || [[ -n "$SA_BEARER" ]] || SA_BEARER=""
-            SA_BEARER="${SA_BEARER%$'\r'}"
-            (( ${#SA_BEARER} >= SA_BEARER_MIN && ${#SA_BEARER} <= SA_BEARER_MAX )) && [[ "$SA_BEARER" =~ $RE_SA_BEARER ]] \
-                || { SA_BEARER=""; sa_die "STVOR_AGENT_AUTH_FILE: в файле не ключ (одна строка, base64url/токен)"; }
+            IFS= read -r k < "$STVOR_AGENT_AUTH_FILE" || [[ -n "$k" ]] || k=""
+            k="${k%$'\r'}"
+            sa_bearer_ok "$k" || sa_die "STVOR_AGENT_AUTH_FILE: в файле не ключ (одна строка, base64url/токен)"
             [[ "$src" == https://* ]] || sa_die "STVOR_AGENT_AUTH_FILE: ключ — только https, а зеркало $src"
+            SA_BEARER="$k"
         else
             sa_log "ВНИМАНИЕ: STVOR_AGENT_AUTH_FILE=$STVOR_AGENT_AUTH_FILE — файла нет, качаю без ключа"
         fi
     fi
-    if [[ -n "$deb" ]]; then
-        [[ "$deb" == /* ]] || sa_die "STVOR_AGENT_DEB=$deb: нужен абсолютный путь"
-        [[ -f "$deb" ]] || sa_die "STVOR_AGENT_DEB=$deb: файла нет"
+    if [[ -z "$src" && -n "${CREAM_SOURCE_DIST:-}" ]]; then
+        SA_SOURCE="${CREAM_SOURCE_NAME:-}"
+        [[ "$SA_SOURCE" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || SA_SOURCE="cream"
+        [[ "$CREAM_SOURCE_DIST" =~ $RE_SA_DIST ]] \
+            || sa_die "CREAM_SOURCE_DIST: база источника $SA_SOURCE — не https://<домен>/dist (без учётных данных, запроса и фрагмента)"
+        SA_DIST="$CREAM_SOURCE_DIST"
+        if [[ -n "${CREAM_SOURCE_TOKEN:-}" ]]; then
+            sa_bearer_ok "$CREAM_SOURCE_TOKEN" \
+                || sa_die "CREAM_SOURCE_TOKEN: ключ источника $SA_SOURCE не того вида (одна строка 16–512 символов base64url/токена)"
+            SA_BEARER="$CREAM_SOURCE_TOKEN"
+            sa_log "раздача источника $SA_SOURCE, с ключом источника"
+        else
+            sa_log "раздача источника $SA_SOURCE, без ключа"
+        fi
     fi
     return 0
+}
+
+# sa_bearer_ok <value>: a key of the distribution — one line of SA_BEARER_MIN..
+# SA_BEARER_MAX characters of RE_SA_BEARER (the length apart, see RE_SA_BEARER).
+sa_bearer_ok(){
+    (( ${#1} >= SA_BEARER_MIN && ${#1} <= SA_BEARER_MAX )) && [[ "$1" =~ $RE_SA_BEARER ]]
 }
 
 # sa_curl_retry: --retry 5 and, from curl 7.71, --retry-all-errors (a stream cut
@@ -172,6 +212,27 @@ sa_with_bearer(){
     fi
 }
 
+# sa_fetch_failed <status>: why the download failed, in the journal. 401/403 —
+# the key: not accepted, or there is none; the key itself is never printed.
+sa_fetch_failed(){
+    local code="${1:-}" why=""
+    [[ "$code" =~ ^[1-5][0-9][0-9]$ ]] || code=""
+    case "$code" in
+        401|403)
+            if [[ -n "${SA_SOURCE:-}" && -n "${SA_BEARER:-}" ]]; then
+                why=": ключ источника $SA_SOURCE не принят — задайте верный (cream source add $SA_SOURCE … --auth-file <файл> --replace)"
+            elif [[ -n "${SA_SOURCE:-}" ]]; then
+                why=": у источника $SA_SOURCE нет ключа, а раздача его требует (cream source add $SA_SOURCE … --auth-file <файл> --replace)"
+            elif [[ -n "${SA_BEARER:-}" ]]; then
+                why=": ключ STVOR_AGENT_AUTH_FILE не принят"
+            else
+                why=": раздача требует ключ (STVOR_AGENT_AUTH_FILE или ключ источника cream)"
+            fi ;;
+        404) why=": файла нет на раздаче — версия $SA_VERSION не выложена" ;;
+    esac
+    sa_log "ОШИБКА: пакет агента не скачался${code:+ (HTTP $code)}$why"
+}
+
 # sa_fetch <work dir> <arch>: the checked .deb, its path on stdout.
 sa_fetch(){
     local work="$1" arch="$2" file url retry
@@ -180,20 +241,23 @@ sa_fetch(){
         cp -- "$STVOR_AGENT_DEB" "$file" || return 1
     else
         command -v curl >/dev/null 2>&1 || { sa_log "ОШИБКА: нет curl — поставьте его или задайте STVOR_AGENT_DEB"; return 1; }
-        url="$(sa_url "$SA_VERSION" "$arch" "${STVOR_AGENT_MIRROR:-}" "${STVOR_AGENT_DIST:-}")"
+        url="$(sa_url "$SA_VERSION" "$arch" "${STVOR_AGENT_MIRROR:-}" "${SA_DIST:-}")"
         sa_log "скачиваю $url"
         read -r -a retry <<< "$(sa_curl_retry)"
-        local auth=()
+        local auth=() code
         # The distribution, and any source with the key: https only, the redirect too.
-        if [[ -n "${SA_BEARER:-}" || -n "${STVOR_AGENT_DIST:-}" ]]; then
+        # A header of -H goes to the host of the request only: curl (>= 7.58) drops a
+        # custom Authorization on a redirect to another host.
+        if [[ -n "${SA_BEARER:-}" || -n "${SA_DIST:-}" ]]; then
             auth=(--proto "=https" --proto-redir "=https")
         fi
         [[ -z "${SA_BEARER:-}" ]] || auth+=(-H @-)
         # Stalls become retries instead of an endless wait.
         # -q first: no ~/.curlrc (a trace or -v there would write the key to a file).
-        sa_with_bearer sa_run curl -q -fL "${retry[@]}" --retry-delay 5 "${auth[@]}" \
+        # -w: the status of the last answer on stdout, for the reason of a refusal.
+        code="$(sa_with_bearer sa_run curl -q -fL "${retry[@]}" --retry-delay 5 "${auth[@]}" \
             --connect-timeout 30 --speed-limit 10240 --speed-time 60 \
-            -o "$file" "$url" || { sa_log "ОШИБКА: пакет агента не скачался"; return 1; }
+            -w '%{http_code}' -o "$file" "$url")" || { sa_fetch_failed "$code"; return 1; }
     fi
     if ! echo "$SA_SHA256  $file" | sha256sum -c --quiet - >/dev/null 2>&1; then
         sa_log "ОШИБКА: sha256 пакета не совпал (ждали $SA_SHA256)"
@@ -223,11 +287,14 @@ sa_hook_install(){
     fi
     arch="$(sa_arch)" || exit 1
     sa_select "$arch"
-    sa_check_source
+    # Before the source: the pair and the .deb of an applied assignment stay in the
+    # cream domain and come back to every later hook, the file long gone — the same
+    # version in place is nothing to do, not a refusal of the missing file.
     if [[ "$have" == "$SA_VERSION" ]]; then
         sa_log "stvor-agent $SA_VERSION уже установлен"
         return 0
     fi
+    sa_check_source
     work="$(mktemp -d "${TMPDIR:-/var/tmp}/stvor-agent.XXXXXX")"
     # shellcheck disable=SC2064  # the path is fixed now, on purpose
     trap "rm -r -f -- '$work'" EXIT
