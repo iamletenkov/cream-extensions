@@ -1,5 +1,24 @@
 # Changelog
 
+## [5.34.0](https://github.com/iamletenkov/cream-extensions/compare/v5.33.0...v5.34.0) (2026-12-02)
+
+
+### Добавлено
+
+* **stvor-agent:** .deb агента с базы и по ключу источника cream 1.6.0 ([a163271](https://github.com/iamletenkov/cream-extensions/commit/a16327185924f3413957aad64c707ff6376725d7))
+* **stvor-agent:** пин агента 5.14.0 ([bbb339a](https://github.com/iamletenkov/cream-extensions/commit/bbb339a338a7c172cff38c0aa954128b078ea4fe))
+* **stvor-agent:** пин агента 5.14.0 ([be6361d](https://github.com/iamletenkov/cream-extensions/commit/be6361d7879d91aaf46847788a66d74993d5b5a8))
+* **stvor-agent:** пин каталога действует только при первой установке ([1f04e7e](https://github.com/iamletenkov/cream-extensions/commit/1f04e7ea65f0466ac08db4f37dec839011b7420b))
+* **stvor-agent:** пин только при первой установке, .deb с базы и по ключу источника ([cb2a7f9](https://github.com/iamletenkov/cream-extensions/commit/cb2a7f9e0bb3bad66d2557fab410320467b9231a))
+* **teleport:** 5.0.0 — сборка Створа по пину, база и ключ источника cream 1.6.0 ([a3f5b46](https://github.com/iamletenkov/cream-extensions/commit/a3f5b4621c1c723a1d169d0ff62685d9ddaa2bac))
+* **teleport:** 5.0.0 — сборка Створа по пину, база и ключ источника cream 1.6.0 ([8eebcda](https://github.com/iamletenkov/cream-extensions/commit/8eebcdad3cabb3692fc9e7668a27a4f6e1383afd))
+
+
+### Исправлено
+
+* **stvor-agent:** ключ источника cream снимается из окружения хука первым делом ([052c432](https://github.com/iamletenkov/cream-extensions/commit/052c4329c80d763031fcd99086a7e377eb66b325))
+* **tools:** зависимость в живом прогоне ставится с LIVE_PARAMS своего live.env ([9688316](https://github.com/iamletenkov/cream-extensions/commit/96883161295b139d567964d32d737c3d1d68f2eb))
+
 ## [5.33.0](https://github.com/iamletenkov/cream-extensions/compare/v5.32.0...v5.33.0) (2026-12-01)
 
 
