@@ -119,6 +119,13 @@ prev=""; for a in "$@"; do
     prev="$a"
 done
 env | grep -iE '^(https?|all|no)_proxy=' >> "$FAKE/curl.env"
+# $FAKE/needle in the environment of curl — a leak (the key of a cream source).
+if [[ -f "$FAKE/needle" ]] && env | grep -qF -f "$FAKE/needle"; then echo curl >> "$FAKE/env-leak"; fi
+# -w '%{http_code}' — the probe of a cream source base: the code of $FAKE/http-code
+# (none — 302, the redirect to the signed link), nothing written.
+for a in "$@"; do
+    if [[ "$a" == -w ]]; then printf '%s' "$(cat "$FAKE/http-code" 2>/dev/null || echo 302)"; exit 0; fi
+done
 out=""; prev=""
 for a in "$@"; do [[ "$prev" == -o ]] && out="$a"; prev="$a"; done
 if [[ -n "$out" ]]; then
@@ -244,6 +251,7 @@ fake_teleport(){
     cat > "$2" <<EOF
 #!/bin/sh
 ps -eo args >> "\$FAKE/ps.log" 2>/dev/null
+if [ -f "\$FAKE/needle" ] && env | grep -qF -f "\$FAKE/needle"; then echo teleport >> "\$FAKE/env-leak"; fi
 echo "Teleport v$1 git: go1.25"
 EOF
     chmod +x "$2"
@@ -886,13 +894,15 @@ check "install повторно: уже установлен" grep -q 'уже у
 check_not "install повторно: ничего не скачивал" test -s "$FAKE/curl.log"
 make_tarball 18.12.0
 : > "$FAKE/systemctl.log"
-hk install TELEPORT_VERSION=18.12.0 TELEPORT_SHA256="$TB_SHA" >/dev/null 2>&1
+hk install TELEPORT_VERSION=18.12.0 TELEPORT_SHA256="$TB_SHA" TELEPORT_MIRROR=https://mirror.example.org >/dev/null 2>&1
 check "install новой версии: бинарь сменился" grep -q 'v18.12.0' <<< "$("$ROOT/usr/local/bin/teleport" version)"
 check "install новой версии: try-restart агента" grep -qx -- '--no-block try-restart teleport.service' <<< "$(slog)"
 make_tarball 18.13.0
 : > "$FAKE/curl.log"
 echo "$TB_SHA" > "$FAKE/cdn.sha256"
-check "install без суммы: .sha256 с CDN" hk install TELEPORT_VERSION=18.13.0 2>/dev/null
+# 5.0.0: the CDN only by an explicit TELEPORT_MIRROR=https://cdn.teleport.dev (its own layout).
+check "install без суммы: .sha256 с CDN" hk install TELEPORT_VERSION=18.13.0 TELEPORT_MIRROR=https://cdn.teleport.dev 2>/dev/null
+check "install с CDN: тарбол по раскладке CDN" grep -qE ' https://cdn\.teleport\.dev/teleport-v18\.13\.0-linux-amd64-bin\.tar\.gz$' "$FAKE/curl.log"
 check "install без суммы: запрошен .sha256" grep -q 'teleport-v18.13.0-linux-amd64-bin.tar.gz.sha256' "$FAKE/curl.log"
 check "install без суммы: в pin — сумма с CDN" grep -qx "TELEPORT_SHA256=$TB_SHA" "$STATE/installed-pin"
 
@@ -957,7 +967,7 @@ check "сумма не совпала: прежний бинарь на мест
 new_root
 rm -f "$ROOT/usr/local/bin/teleport"
 make_tarball 18.11.0
-msg="$(hk install TELEPORT_VERSION=18.11.0 TELEPORT_SHA256="$(printf '0%.0s' {1..64})" 2>&1)"; rc=$?
+msg="$(hk install TELEPORT_VERSION=18.11.0 TELEPORT_SHA256="$(printf '0%.0s' {1..64})" TELEPORT_MIRROR=https://mirror.example.org 2>&1)"; rc=$?
 check "install: сумма не та — отказ" test "$rc" -ne 0
 check "install: сумма не та — текст" grep -q 'sha256 не совпал' <<< "$msg"
 check_not "install: сумма не та — бинаря нет" test -e "$ROOT/usr/local/bin/teleport"
@@ -1184,8 +1194,10 @@ refuse(){
     has "$what: текст" "$text" "$msg"
     check_not "$what: без скачивания" test -s "$FAKE/curl.log"
 }
-refuse "DIST без TAG" "задаются вместе" TELEPORT_SHA256="$TB_SHA" TELEPORT_DIST="$DIST"
-refuse "TAG без DIST и TARBALL" "только с TELEPORT_DIST или TELEPORT_TARBALL" TELEPORT_SHA256="$TB_SHA" TELEPORT_TAG="$TAG"
+# 5.0.0: DIST without a tag takes the tag of the catalog pin — of its version only.
+refuse "DIST без TAG, версия не пина" "без TELEPORT_TAG" TELEPORT_SHA256="$TB_SHA" TELEPORT_DIST="$DIST"
+# 5.0.0: a tag without a source at the first install — the base of the bound agent; no agent — a refusal.
+refuse "TAG без DIST и TARBALL, агента нет" "укажите TELEPORT_DIST (раздача Stvor) или TELEPORT_MIRROR" TELEPORT_SHA256="$TB_SHA" TELEPORT_TAG="$TAG"
 refuse "MIRROR и TAG" "только с TELEPORT_DIST или TELEPORT_TARBALL" TELEPORT_SHA256="$TB_SHA" TELEPORT_TAG="$TAG" \
     TELEPORT_MIRROR=https://mirror.example.org
 refuse "DIST и MIRROR" "взаимоисключим" TELEPORT_SHA256="$TB_SHA" TELEPORT_DIST="$DIST" TELEPORT_TAG="$TAG" \
@@ -1223,6 +1235,350 @@ eq "tarball+новый тег: код 0" 0 "$rc"
 eq "tarball+новый тег: бинарь не переставлен" "$before" "$(stat -c %Y.%i "$ROOT/usr/local/bin/teleport")"
 eq "tarball+новый тег: pin переписан" "TELEPORT_VERSION=18.10.0|TELEPORT_SHA256=$TB_SHA|TELEPORT_TAG=v18.10.0-stvor.6|" "$(tr '\n' '|' < "$STATE/installed-pin")"
 
+echo "== 5.0.0: пин форка каталога =="
+# The pin of the catalog: the fork build of Stvor, sums from SHA256SUMS of the release
+# iamletenkov/teleport-oidc v18.11.1-stvor.4 (arm64 066471… is the vanilla 18.11.1 — not this).
+PIN_FILE="$EXT/files/fork-pin.env"
+eq "пин: версия" 18.11.1 "$(field TELEPORT_VERSION "$PIN_FILE")"
+eq "пин: тег форка" v18.11.1-stvor.4 "$(field TELEPORT_TAG "$PIN_FILE")"
+eq "пин: сумма amd64" 15e261a09b4591bf314d7dabe01926306fd6cf45205bcfdedf0448ddbe9b092b "$(field TELEPORT_SHA256_AMD64 "$PIN_FILE")"
+eq "пин: сумма arm64" dc0e9dfedc94b601bc10b01e118841a8e78c5ea70e0658333204ab81779beaa5 "$(field TELEPORT_SHA256_ARM64 "$PIN_FILE")"
+eq "пин: только эти четыре строки" "TELEPORT_SHA256_AMD64|TELEPORT_SHA256_ARM64|TELEPORT_TAG|TELEPORT_VERSION" \
+    "$(grep -vE '^(#|$)' "$PIN_FILE" | cut -d= -f1 | LC_ALL=C sort | paste -sd'|')"
+check "манифест: версия 5.0.0" grep -qx 'version: 5.0.0' "$EXT/extension.yaml"
+check "манифест: TELEPORT_VERSION без версии по умолчанию" \
+    grep -qE '^    TELEPORT_VERSION: \{.*default: "", empty: true' "$EXT/extension.yaml"
+
+echo "== 5.0.0: первая установка без источника — раздача портала привязанного агента =="
+# test_pin <version> <tag> <sha amd64> <sha arm64> — the pin of the staged copy (the
+# tarballs of the tests are fakes: their sums are not the release's).
+test_pin(){
+    printf 'TELEPORT_VERSION=%s\nTELEPORT_TAG=%s\nTELEPORT_SHA256_AMD64=%s\nTELEPORT_SHA256_ARM64=%s\n' \
+        "$1" "$2" "$3" "$4" > "$STAGED/files/fork-pin.env"
+}
+# agent_bound — stvor-agent v2 enrolled: url=<base>/robot-api/v1/labels, roots, access token.
+agent_bound(){
+    mkdir -p "$ROOT/etc/stvor-agent" "$ROOT/run/stvor-agent"
+    printf 'url=https://stvor.example.org/robot-api/v1/labels\n' > "$ROOT/etc/stvor-agent/token"
+    echo '-----BEGIN CERTIFICATE-----' > "$ROOT/etc/stvor-agent/roots.pem"
+    printf '%s\n' "$TOK" > "$ROOT/run/stvor-agent/access-token"
+}
+PTAG=v18.11.1-stvor.4
+OTHER_SHA="$(printf 'a%.0s' {1..64})"
+new_root
+rm -f "$ROOT/usr/local/bin/teleport"
+make_tarball 18.11.1 stvor.4
+test_pin 18.11.1 "$PTAG" "$TB_SHA" "$OTHER_SHA"
+agent_bound
+msg="$(hk install 2>&1)"; rc=$?
+eq "по умолчанию: код 0" 0 "$rc"
+check "по умолчанию: URL — раздача портала агента, тег пина" \
+    grep -qE " https://stvor\.example\.org/dist/teleport/v18\.11\.1-stvor\.4/teleport-v18\.11\.1-linux-amd64-bin\.tar\.gz$" "$FAKE/curl.log"
+check_not "по умолчанию: cdn.teleport.dev не зовётся" grep -q 'cdn\.teleport\.dev' "$FAKE/curl.log"
+check_not "по умолчанию: .sha256 не запрашивался" grep -q '\.sha256' "$FAKE/curl.log"
+check "по умолчанию: только https, и в редиректе" grep -q -- '--proto =https --proto-redir =https' "$FAKE/curl.log"
+check "по умолчанию: токен агента — Bearer" grep -qx "Authorization: Bearer $TOK" "$FAKE/curl.headers"
+check "по умолчанию: бинарь сборки форка" grep -qx '# build stvor.4' "$ROOT/usr/local/bin/teleport"
+eq "по умолчанию: pin — версия, сумма amd64 и тег пина" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$TB_SHA|TELEPORT_TAG=$PTAG|" "$(pin)"
+# arm64: the sum of its line of the pin.
+new_root
+rm -f "$ROOT/usr/local/bin/teleport"
+printf '#!/bin/sh\necho arm64\n' > "$ROOT/bin/dpkg"
+make_tarball 18.11.1 stvor.4
+test_pin 18.11.1 "$PTAG" "$OTHER_SHA" "$TB_SHA"
+agent_bound
+msg="$(hk install 2>&1)"; rc=$?
+eq "arm64: код 0" 0 "$rc"
+check "arm64: тарбол linux-arm64" grep -qE "/teleport/v18\.11\.1-stvor\.4/teleport-v18\.11\.1-linux-arm64-bin\.tar\.gz$" "$FAKE/curl.log"
+eq "arm64: pin — сумма arm64" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$TB_SHA|TELEPORT_TAG=$PTAG|" "$(pin)"
+# Another architecture: no sum in the pin — a refusal before the download.
+new_root
+rm -f "$ROOT/usr/local/bin/teleport"
+printf '#!/bin/sh\necho armhf\n' > "$ROOT/bin/dpkg"
+make_tarball 18.11.1 stvor.4
+test_pin 18.11.1 "$PTAG" "$TB_SHA" "$TB_SHA"
+agent_bound
+msg="$(hk install 2>&1)"; rc=$?
+check "armhf: отказ" test "$rc" -ne 0
+has "armhf: причина" "armhf" "$msg"
+check_not "armhf: без скачивания" test -s "$FAKE/curl.log"
+check_not "armhf: бинаря нет" test -e "$ROOT/usr/local/bin/teleport"
+# No agent and no source: a clear refusal, no CDN, nothing half-installed.
+new_root
+rm -f "$ROOT/usr/local/bin/teleport"
+make_tarball 18.11.1 stvor.4
+test_pin 18.11.1 "$PTAG" "$TB_SHA" "$TB_SHA"
+echo "$TB_SHA" > "$FAKE/cdn.sha256"
+msg="$(hk install 2>&1)"; rc=$?
+check "без агента и источника: отказ" test "$rc" -ne 0
+has "без агента и источника: текст" "укажите TELEPORT_DIST (раздача Stvor) или TELEPORT_MIRROR" "$msg"
+check_not "без агента и источника: без скачивания" test -s "$FAKE/curl.log"
+check_not "без агента и источника: бинаря нет" test -e "$ROOT/usr/local/bin/teleport"
+check_not "без агента и источника: pin нет" test -e "$STATE/installed-pin"
+# The agent config holds no https address: a refusal, not a guess.
+mkdir -p "$ROOT/etc/stvor-agent"; printf 'url=http://stvor.example.org/robot-api/v1/labels\n' > "$ROOT/etc/stvor-agent/token"
+msg="$(hk install 2>&1)"; rc=$?
+check "url= агента не https: отказ" test "$rc" -ne 0
+has "url= агента не https: причина" "url=" "$msg"
+check_not "url= агента не https: без скачивания" test -s "$FAKE/curl.log"
+# An explicit version outside the pin, no tag: the pin does not name that build.
+agent_bound
+msg="$(hk install TELEPORT_VERSION=18.12.0 2>&1)"; rc=$?
+check "версия не пина без тега: отказ" test "$rc" -ne 0
+has "версия не пина без тега: причина" "без TELEPORT_TAG" "$msg"
+check_not "версия не пина без тега: без скачивания" test -s "$FAKE/curl.log"
+
+echo "== 5.0.0: явный TELEPORT_DIST без тега и суммы — из пина; явные побеждают =="
+new_root
+rm -f "$ROOT/usr/local/bin/teleport"
+make_tarball 18.11.1 stvor.4
+test_pin 18.11.1 "$PTAG" "$TB_SHA" "$OTHER_SHA"
+msg="$(hk install TELEPORT_DIST=https://other.example.org/dist 2>&1)"; rc=$?
+eq "DIST из пина: код 0" 0 "$rc"
+check "DIST из пина: URL явной базы, тег пина" \
+    grep -qE " https://other\.example\.org/dist/teleport/v18\.11\.1-stvor\.4/teleport-v18\.11\.1-linux-amd64-bin\.tar\.gz$" "$FAKE/curl.log"
+eq "DIST из пина: pin" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$TB_SHA|TELEPORT_TAG=$PTAG|" "$(pin)"
+# An explicit tag of another build: the sum of the pin is not its sum.
+new_root
+rm -f "$ROOT/usr/local/bin/teleport"
+make_tarball 18.11.1 stvor.5
+test_pin 18.11.1 "$PTAG" "$TB_SHA" "$OTHER_SHA"
+msg="$(hk install TELEPORT_DIST=https://other.example.org/dist TELEPORT_TAG=v18.11.1-stvor.5 2>&1)"; rc=$?
+check "DIST, чужой тег без суммы: отказ" test "$rc" -ne 0
+has "DIST, чужой тег без суммы: причина" "TELEPORT_DIST без TELEPORT_SHA256" "$msg"
+check_not "DIST, чужой тег без суммы: без скачивания" test -s "$FAKE/curl.log"
+msg="$(hk install TELEPORT_DIST=https://other.example.org/dist TELEPORT_TAG=v18.11.1-stvor.5 TELEPORT_SHA256="$TB_SHA" 2>&1)"; rc=$?
+eq "DIST, явные тег и сумма: код 0" 0 "$rc"
+eq "DIST, явные тег и сумма: pin" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$TB_SHA|TELEPORT_TAG=v18.11.1-stvor.5|" "$(pin)"
+# The CDN — explicit, the version of the pin, the .sha256 of the CDN (the fork sum is not it).
+new_root
+rm -f "$ROOT/usr/local/bin/teleport"
+make_tarball 18.11.1
+test_pin 18.11.1 "$PTAG" "$OTHER_SHA" "$OTHER_SHA"
+echo "$TB_SHA" > "$FAKE/cdn.sha256"
+msg="$(hk install TELEPORT_MIRROR=https://cdn.teleport.dev/ 2>&1)"; rc=$?
+eq "CDN явно: код 0" 0 "$rc"
+check "CDN явно: тарбол с CDN по его раскладке" \
+    grep -qE ' https://cdn\.teleport\.dev/teleport-v18\.11\.1-linux-amd64-bin\.tar\.gz$' "$FAKE/curl.log"
+check "CDN явно: сумма — .sha256 CDN" grep -q 'teleport-v18\.11\.1-linux-amd64-bin\.tar\.gz\.sha256' "$FAKE/curl.log"
+eq "CDN явно: pin без тега" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$TB_SHA|" "$(pin)"
+
+echo "== 5.0.0: upgrade 4.x → 5.0.0 — бинарь на месте: без сети и без перезапуска =="
+# offline_upgrade <what> KEY=VALUE… — teleport.service runs, the network is down, no
+# tarball anywhere; the catalog pin names another build. The hook must not download,
+# restart or refuse — whatever the stored keys of 4.x are.
+offline_upgrade(){
+    local what="$1"; shift
+    rm -f "$FAKE/tarball"; echo 7 > "$FAKE/net"; touch "$FAKE/active"
+    test_pin 18.11.1 "$PTAG" "$OTHER_SHA" "$OTHER_SHA"
+    : > "$FAKE/curl.log"; : > "$FAKE/systemctl.log"
+    local before pin_before
+    before="$(sha256sum < "$ROOT/usr/local/bin/teleport")"; pin_before="$(pin)"
+    msg="$(hk upgrade "$@" 2>&1)"; rc=$?
+    eq "$what: код 0" 0 "$rc"
+    check_not "$what: без сети" test -s "$FAKE/curl.log"
+    check_not "$what: без перезапуска" grep -qE 'restart' <<< "$(slog)"
+    eq "$what: бинарь тот же" "$before" "$(sha256sum < "$ROOT/usr/local/bin/teleport")"
+    eq "$what: pin тот же" "$pin_before" "$(pin)"
+}
+# (а) the image line TELEPORT_VERSION=18.10.0 (vanilla, no sum), no agent.
+new_root
+printf 'TELEPORT_VERSION=18.10.0\nTELEPORT_SHA256=%s\n' "$(printf 'b%.0s' {1..64})" > "$STATE/installed-pin"
+offline_upgrade "класс (а) 18.10.0 официальный" TELEPORT_VERSION=18.10.0
+has "класс (а): сказано, что бинарь не трогаю" "уже установлен" "$msg"
+# The same without an installed pin (installed before 4.2.1) and with nothing stored.
+new_root
+offline_upgrade "класс (а) без pin и ключей"
+# (б) the vanilla 18.11.1 — the version of the pin, another sum; the agent is bound.
+new_root
+fake_teleport 18.11.1 "$ROOT/usr/local/bin/teleport"
+printf 'TELEPORT_VERSION=18.11.1\nTELEPORT_SHA256=%s\n' "$(printf 'c%.0s' {1..64})" > "$STATE/installed-pin"
+agent_bound
+offline_upgrade "класс (б) 18.11.1 официальный" TELEPORT_VERSION=18.11.1
+# (в) connected: put by the connect script from TELEPORT_TARBALL + TELEPORT_TAG, the file is gone.
+new_root
+make_tarball 18.11.1 stvor.4
+cp "$FAKE/tarball" "$TMP/conn.tar.gz"
+hk install TELEPORT_VERSION=18.11.1 TELEPORT_SHA256="$TB_SHA" TELEPORT_TARBALL="$TMP/conn.tar.gz" TELEPORT_TAG="$PTAG" >/dev/null 2>&1
+rm -f "$TMP/conn.tar.gz"
+agent_bound
+offline_upgrade "класс (в) подключённый" TELEPORT_VERSION=18.11.1 TELEPORT_SHA256="$TB_SHA" \
+    TELEPORT_TARBALL="$TMP/conn.tar.gz" TELEPORT_TAG="$PTAG"
+has "класс (в): уже установлен" "уже установлен" "$msg"
+# A stored version other than the binary, no source: nothing changes, the operator is told why.
+new_root
+offline_upgrade "версия в настройках другая, источника нет" TELEPORT_VERSION=18.12.0
+has "версия другая: предупреждение" "без источника" "$msg"
+# The upgrade of a running agent still renders and reloads (not restarts) it.
+new_root
+echo up > "$FAKE/net"; echo join > "$FAKE/agent"
+stvor_line >/dev/null 2>&1
+offline_upgrade "зарегистрированный узел"
+check "зарегистрированный узел: reload, не restart" grep -qx -- '--no-block reload teleport.service' <<< "$(slog)"
+# An explicit sum not in place and no source: a refusal before any download.
+new_root
+rm -f "$FAKE/tarball"; : > "$FAKE/curl.log"
+msg="$(hk upgrade TELEPORT_VERSION=18.10.0 TELEPORT_SHA256="$OTHER_SHA" 2>&1)"; rc=$?
+check "явная сумма без источника: отказ" test "$rc" -ne 0
+has "явная сумма без источника: причина" "источника нет" "$msg"
+check_not "явная сумма без источника: без скачивания" test -s "$FAKE/curl.log"
+
+echo "== 5.0.0: источник cream — база и ключ (cream 1.6.0) =="
+check "манифест: cream >= 1.6.0" grep -qx 'cream: ">=1.6.0"' "$EXT/extension.yaml"
+# cream 1.6.0 gives the install/upgrade hook of a source with a base or a key
+# CREAM_SOURCE_NAME, CREAM_SOURCE_DIST and CREAM_SOURCE_TOKEN (cream ADR 0006, Р6).
+SDIST=https://build.example.org/dist
+STOK=sbk_SourceKey0123456789abcdefABCDEF
+SRC_ENV=(CREAM_SOURCE_NAME=stvor CREAM_SOURCE_DIST="$SDIST" CREAM_SOURCE_TOKEN="$STOK")
+# spy_env — coreutils under the root that note it in $FAKE/env-leak when $FAKE/needle
+# is in their environment: the key must leave the environment before any child runs.
+spy_env(){
+    local c real renv rgrep
+    renv="$(PATH="$BASE_PATH" command -v env)"; rgrep="$(PATH="$BASE_PATH" command -v grep)"
+    for c in dirname basename mktemp install tar gzip sha256sum cut tr grep head tail awk rm mkdir cp stat env id; do
+        [[ -e "$ROOT/bin/$c" ]] && continue
+        real="$(PATH="$BASE_PATH" command -v "$c")" || continue
+        printf '#!/bin/sh\nif %s | %s -qF -f "$FAKE/needle"; then echo %s >> "$FAKE/env-leak"; fi\nexec %s "$@"\n' \
+            "$renv" "$rgrep" "$c" "$real" > "$ROOT/bin/$c"
+        chmod +x "$ROOT/bin/$c"
+    done
+}
+# src_root — no Teleport yet, the tarball of the pin build, the key as the needle.
+src_root(){
+    new_root
+    rm -f "$ROOT/usr/local/bin/teleport"
+    make_tarball 18.11.1 stvor.4
+    test_pin 18.11.1 "$PTAG" "$TB_SHA" "$OTHER_SHA"
+    printf '%s' "$STOK" > "$FAKE/needle"
+    spy_env
+}
+# no_key_leak <what> — the key nowhere but in the config on the stdin of curl.
+no_key_leak(){
+    check_not "$1: ключа нет в argv curl" grep -qF -- "$STOK" "$FAKE/curl.log"
+    check_not "$1: ключа нет в выводе" grep -qF -- "$STOK" <<< "$msg"
+    check_not "$1: ключа нет в окружении детей" test -s "$FAKE/env-leak"
+    check_not "$1: ключа нет в файлах под корнем" test -s "$FAKE/curl.secret-files"
+    check_not "$1: ключа нет в pin" grep -qsF -- "$STOK" "$STATE/installed-pin"
+}
+src_url=" https://build\.example\.org/dist/teleport/v18\.11\.1-stvor\.4/teleport-v18\.11\.1-linux-amd64-bin\.tar\.gz$"
+# The first install from the base and the key of the source, no agent.
+src_root
+msg="$(hk install "${SRC_ENV[@]}" 2>&1)"; rc=$?
+eq "источник: код 0" 0 "$rc"
+check "источник: тарбол с базы источника, тег пина" grep -qE "$src_url" "$FAKE/curl.log"
+eq "источник: заголовок — ключ источника" "Authorization: Bearer $STOK" "$(sort -u "$FAKE/curl.headers" 2>/dev/null)"
+check "источник: только https, и в редиректе" grep -q -- '--proto =https --proto-redir =https' "$FAKE/curl.log"
+check_not "источник: заголовок не уходит на чужой хост редиректа" grep -q -- '--location-trusted' "$FAKE/curl.log"
+check_not "источник: cdn.teleport.dev не зовётся" grep -q 'cdn\.teleport\.dev' "$FAKE/curl.log"
+has "источник: сказано, откуда" "источника stvor" "$msg"
+eq "источник: pin — версия, сумма и тег пина" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$TB_SHA|TELEPORT_TAG=$PTAG|" "$(pin)"
+no_key_leak "источник"
+# The key of the source wins over url= and the token of a bound agent.
+src_root
+agent_bound
+msg="$(hk install "${SRC_ENV[@]}" 2>&1)"; rc=$?
+eq "источник и агент: код 0" 0 "$rc"
+check "источник и агент: база источника" grep -qE "$src_url" "$FAKE/curl.log"
+check_not "источник и агент: раздача агента не зовётся" grep -q 'stvor\.example\.org' "$FAKE/curl.log"
+eq "источник и агент: заголовок — только ключ источника" "Authorization: Bearer $STOK" "$(sort -u "$FAKE/curl.headers" 2>/dev/null)"
+no_key_leak "источник и агент"
+# A base without a key is no error (Р13): no Authorization, not the agent's token either.
+src_root
+agent_bound
+msg="$(hk install CREAM_SOURCE_NAME=stvor CREAM_SOURCE_DIST="$SDIST" 2>&1)"; rc=$?
+eq "база без ключа: код 0" 0 "$rc"
+check "база без ключа: база источника" grep -qE "$src_url" "$FAKE/curl.log"
+check_not "база без ключа: без Authorization" grep -qs 'Authorization' "$FAKE/curl.headers"
+has "база без ключа: сказано" "без ключа" "$msg"
+# A key without a base is not used: the agent's distribution with the agent's token.
+src_root
+agent_bound
+msg="$(hk install CREAM_SOURCE_NAME=stvor CREAM_SOURCE_TOKEN="$STOK" 2>&1)"; rc=$?
+eq "ключ без базы: код 0" 0 "$rc"
+check "ключ без базы: раздача агента" grep -qE " https://stvor\.example\.org/dist/teleport/" "$FAKE/curl.log"
+eq "ключ без базы: заголовок — токен агента" "Authorization: Bearer $TOK" "$(sort -u "$FAKE/curl.headers" 2>/dev/null)"
+no_key_leak "ключ без базы"
+src_root
+msg="$(hk install CREAM_SOURCE_NAME=stvor CREAM_SOURCE_TOKEN="$STOK" 2>&1)"; rc=$?
+check "ключ без базы и агента: отказ" test "$rc" -ne 0
+has "ключ без базы и агента: текст" "укажите TELEPORT_DIST (раздача Stvor) или TELEPORT_MIRROR" "$msg"
+check_not "ключ без базы и агента: без скачивания" test -s "$FAKE/curl.log"
+no_key_leak "ключ без базы и агента"
+# The distribution refuses the key: a clear refusal, nothing installed.
+src_refused(){ # <what> <code> <text> [env…]
+    local what="$1" code="$2" text="$3"; shift 3
+    src_root
+    echo "$code" > "$FAKE/http-code"
+    msg="$(hk install "$@" 2>&1)"; rc=$?
+    check "$what: отказ" test "$rc" -ne 0
+    has "$what: текст" "$text" "$msg"
+    check_not "$what: бинаря нет" test -e "$ROOT/usr/local/bin/teleport"
+    check_not "$what: pin нет" test -e "$STATE/installed-pin"
+    check_not "$what: тарбол не качался" grep -q -- ' -C - ' "$FAKE/curl.log"
+    no_key_leak "$what"
+}
+src_refused "401 с ключом" 401 "ключ источника stvor не принят" "${SRC_ENV[@]}"
+src_refused "403 с ключом" 403 "ключ источника stvor не принят" "${SRC_ENV[@]}"
+src_refused "401 без ключа" 401 "у источника stvor нет ключа" CREAM_SOURCE_NAME=stvor CREAM_SOURCE_DIST="$SDIST"
+src_refused "404" 404 "нет на раздаче" "${SRC_ENV[@]}"
+# Explicit keys win over the source: its key never goes to another base.
+src_root
+msg="$(hk install "${SRC_ENV[@]}" TELEPORT_DIST=https://other.example.org/dist 2>&1)"; rc=$?
+eq "явный DIST и источник: код 0" 0 "$rc"
+check "явный DIST и источник: явная база" grep -qE " https://other\.example\.org/dist/teleport/" "$FAKE/curl.log"
+check_not "явный DIST и источник: база источника не зовётся" grep -q 'build\.example\.org' "$FAKE/curl.log"
+check_not "явный DIST и источник: ключ источника не ушёл" grep -qsF -- "$STOK" "$FAKE/curl.headers"
+no_key_leak "явный DIST и источник"
+src_root
+echo "$TB_SHA" > "$FAKE/cdn.sha256"
+msg="$(hk install "${SRC_ENV[@]}" TELEPORT_MIRROR=https://mirror.example.org TELEPORT_SHA256="$TB_SHA" 2>&1)"; rc=$?
+eq "явный MIRROR и источник: код 0" 0 "$rc"
+check "явный MIRROR и источник: зеркало" grep -q 'https://mirror\.example\.org/binaries/teleport/18\.11\.1/' "$FAKE/curl.log"
+check_not "явный MIRROR и источник: ключ источника не ушёл" grep -qsF -- "$STOK" "$FAKE/curl.headers"
+no_key_leak "явный MIRROR и источник"
+src_root
+cp "$FAKE/tarball" "$TMP/src-local.tar.gz"
+msg="$(hk install "${SRC_ENV[@]}" TELEPORT_TARBALL="$TMP/src-local.tar.gz" TELEPORT_SHA256="$TB_SHA" TELEPORT_TAG="$PTAG" 2>&1)"; rc=$?
+eq "явный TARBALL и источник: код 0" 0 "$rc"
+check_not "явный TARBALL и источник: без сети" test -s "$FAKE/curl.log"
+no_key_leak "явный TARBALL и источник"
+# External values are checked before the network: a base not https or with
+# credentials, a key not of the form.
+src_bad(){ # <what> <text> [env…]
+    local what="$1" text="$2"; shift 2
+    src_root
+    msg="$(hk install "$@" 2>&1)"; rc=$?
+    check "$what: отказ" test "$rc" -ne 0
+    has "$what: текст" "$text" "$msg"
+    check_not "$what: без сети" test -s "$FAKE/curl.log"
+}
+src_bad "база http" "CREAM_SOURCE_DIST" CREAM_SOURCE_NAME=stvor CREAM_SOURCE_DIST=http://build.example.org/dist CREAM_SOURCE_TOKEN="$STOK"
+src_bad "база с учётными данными" "CREAM_SOURCE_DIST" CREAM_SOURCE_NAME=stvor CREAM_SOURCE_DIST=https://u:p@build.example.org/dist
+src_bad "база с запросом" "CREAM_SOURCE_DIST" CREAM_SOURCE_NAME=stvor CREAM_SOURCE_DIST='https://build.example.org/dist?x=1'
+src_bad "ключ короткий" "CREAM_SOURCE_TOKEN" CREAM_SOURCE_NAME=stvor CREAM_SOURCE_DIST="$SDIST" CREAM_SOURCE_TOKEN=short
+src_bad "ключ с переводом строки" "CREAM_SOURCE_TOKEN" CREAM_SOURCE_NAME=stvor CREAM_SOURCE_DIST="$SDIST" \
+    CREAM_SOURCE_TOKEN="$STOK"$'\n'"header = \"X: y\""
+check_not "ключ с переводом строки: значения нет в выводе" grep -qF -- 'X: y' <<< "$msg"
+# A name of the source not of the form is not echoed.
+src_root
+msg="$(hk install CREAM_SOURCE_NAME='a$(id)b' CREAM_SOURCE_DIST="$SDIST" CREAM_SOURCE_TOKEN="$STOK" 2>&1)"; rc=$?
+eq "кривое имя источника: код 0" 0 "$rc"
+check_not "кривое имя источника: не в выводе" grep -qF -- 'a$(id)b' <<< "$msg"
+# The binary in place: nothing is downloaded, even from a source with a key (Р14).
+new_root
+printf '%s' "$STOK" > "$FAKE/needle"
+spy_env
+offline_upgrade "бинарь на месте, источник с ключом" "${SRC_ENV[@]}"
+no_key_leak "бинарь на месте, источник с ключом"
+new_root
+printf '%s' "$STOK" > "$FAKE/needle"
+spy_env
+rm -f "$FAKE/tarball"; : > "$FAKE/curl.log"
+msg="$(hk install "${SRC_ENV[@]}" 2>&1)"; rc=$?
+eq "повторный install, источник с ключом: код 0" 0 "$rc"
+check_not "повторный install, источник с ключом: без сети" test -s "$FAKE/curl.log"
+no_key_leak "повторный install, источник с ключом"
+
 echo "== хук install: обрыв на LTE — повтор с докачкой =="
 new_root
 rm -f "$ROOT/usr/local/bin/teleport"
@@ -1251,7 +1607,7 @@ rm -f "$ROOT/usr/local/bin/teleport"
 make_tarball 18.13.0
 echo 7.68.0 > "$FAKE/curl.version"
 echo "$TB_SHA" > "$FAKE/cdn.sha256"
-msg="$(hk install TELEPORT_VERSION=18.13.0 2>&1)"; rc=$?
+msg="$(hk install TELEPORT_VERSION=18.13.0 TELEPORT_MIRROR=https://cdn.teleport.dev 2>&1)"; rc=$?
 eq "curl 7.68: код 0" 0 "$rc"
 check "curl 7.68: --retry 5 есть" bash -c '! grep -v -- "--retry 5 " "$1"' _ "$FAKE/curl.log"
 check_not "curl 7.68: без --retry-all-errors" grep -q -- '--retry-all-errors' "$FAKE/curl.log"

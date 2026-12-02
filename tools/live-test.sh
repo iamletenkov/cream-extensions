@@ -7,6 +7,7 @@
 #   --distro D        debian-12 (умолчание; или DISTRO=…) | debian-13 | ubuntu-20.04 | ubuntu-22.04 | ubuntu-24.04
 #   --deps "a b"      расширения, которые ставятся раньше, по порядку (с --accept-risk
 #                     и --allow-skip: код 20 зависимости — запись skipped, не сбой)
+#                     каждая зависимость ставится с LIVE_PARAMS своего tests/live.env
 #   --accept-risk     расширение с targets.live: confirm
 #   --expect-skip     хук install обязан вернуть 20 (нет устройства/ядра/GPU, рулинг Р11):
 #                     установка с --allow-skip, в реестре status: skipped
@@ -220,10 +221,21 @@ if (( ${#restored[@]} )) && [[ -z "$has_remove" || -n "$expect_skip" ]]; then
     die "LIVE_EXPECT_RESTORED: сверяется после remove, а у $ext нет хука remove (или прогон с --expect-skip)"
 fi
 dep_dirs=()
+declare -A dep_params=()
 for d in "${dep_list[@]}"; do
     dd="$(find_ext "$d")" || die "зависимость $d: нет в каталоге"
     [[ "$(manifest "$dd" schema)" == cream/v1 ]] || die "зависимость $d: не cream/v1"
     dep_dirs+=("$dd")
+    # The dependency installs with the LIVE_PARAMS of its own tests/live.env:
+    # what its own run needs (teleport 5.0.0 — an explicit source) it needs here too.
+    dl=""
+    [[ -f "$dd/tests/live.env" ]] && { dl="$(grep -E '^LIVE_PARAMS=' "$dd/tests/live.env" | tail -n1)" || true; }
+    dl="${dl#*=}"; dl="${dl%\"}"; dl="${dl#\"}"
+    read -r -a dps <<< "$dl"
+    for p in "${dps[@]}"; do
+        [[ "$p" =~ ^[A-Z][A-Z0-9_]*=.*$ ]] || die "зависимость $d: LIVE_PARAMS $p — ждали KEY=VALUE"
+    done
+    dep_params[$d]="${dps[*]}"
 done
 
 command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 || die "нужен docker"
@@ -426,7 +438,15 @@ ok "cream $(jf init 'j["cream"]'), источник с $(( ${#dep_dirs[@]} + 1 )
 # status in cream's envelope, not by arithmetic.
 for d in "${dep_list[@]}"; do
     rc=0
-    creamj "dep-$d" install --accept-risk --allow-skip "$d" || rc=$?
+    dep_args=()
+    if [[ -n "${dep_params[$d]}" ]]; then
+        tr ' ' '\n' <<< "${dep_params[$d]}" > "$TMP/dep-params"
+        docker cp "$TMP/dep-params" "$NAME:/live/dep-params" > /dev/null || die "docker cp параметров $d"
+        cx sh -c 'chown root:root /live/dep-params && chmod 0600 /live/dep-params' || die "chown параметров $d"
+        dep_args=(--params-file /live/dep-params)
+    fi
+    creamj "dep-$d" install --accept-risk --allow-skip "${dep_args[@]}" "$d" || rc=$?
+    cx rm -f /live/dep-params
     if [[ "$rc" != 0 ]]; then
         tailerr "dep-$d"
         abort "зависимость $d: cream install — код $rc"

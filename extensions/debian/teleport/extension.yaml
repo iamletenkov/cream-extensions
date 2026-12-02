@@ -1,6 +1,23 @@
 schema: cream/v1
 name: teleport
-version: 4.7.0
+version: 5.0.0
+# 5.0.0: Teleport ставится из сборки Створа, не с cdn.teleport.dev. Пин форка каталога —
+#        files/fork-pin.env (v18.11.1-stvor.4, суммы linux-amd64/arm64 из SHA256SUMS выпуска
+#        форка). Первая установка без явного источника — база и ключ источника cream
+#        (cream 1.6.0: CREAM_SOURCE_DIST, CREAM_SOURCE_TOKEN — сборка образа), иначе раздача
+#        портала привязанного stvor-agent (url= из /etc/stvor-agent/token, база
+#        https://<портал>/dist, токен агента) с тегом и суммой пина; нет ни того, ни
+#        другого — отказ «укажите TELEPORT_DIST (раздача Stvor) или TELEPORT_MIRROR».
+#        Ключ источника — только к его базе (https, и в редиректе), в конфиге curl на
+#        stdin; из окружения хука снимается первым делом; без базы не используется;
+#        без ключа — не ошибка; 401/403 — отказ «ключ источника не принят». Явные
+#        TELEPORT_DIST/MIRROR/TARBALL главнее источника.
+#        TELEPORT_DIST без TELEPORT_TAG/TELEPORT_SHA256 при первой установке — тег и сумма
+#        пина; явные побеждают. Официальный CDN — только TELEPORT_MIRROR=https://cdn.teleport.dev.
+#        Бинарь на месте, а источника и суммы нет — upgrade и повторный install ничего не
+#        качают и не перезапускают (пин — только для первой установки): обновление с 4.x на
+#        любом роботе идёт без сети. TELEPORT_VERSION без умолчания: пусто — поставленная,
+#        ничего не стоит — версия пина. Архитектура без суммы в пине — отказ до скачивания.
 # 4.7.0: действие set-nodename nodename=<имя> (Stvor, переименование робота): имя — метка DNS по
 #        RFC 1123 от 2 знаков; каждое опубликованное приложение должно влезать в
 #        <app>-<имя> ≤ 63, иначе отказ (код 2) без записи; TELEPORT_NODENAME через
@@ -68,7 +85,8 @@ version: 4.7.0
 # 4.1.1: только README (выпуск 5.1.1 изменил дерево без подъёма версии —
 #        cream отвергал обновление с 4.1.0: version.same_digest).
 summary: Узел Teleport — бинарь, регистрация (join), рендер teleport.yaml, приложения apps.d
-cream: ">=1.0.0"
+# cream 1.6.0 — база и ключ источника хукам (CREAM_SOURCE_*, ADR 0006 cream).
+cream: ">=1.6.0"
 # 4.1.0: Ubuntu 20.04 (Jetson Nano, L4T R32): тарбол Teleport требует glibc 2.17,
 #        юниты — systemd ≤ 245 (path-юниты, PIDFile, ConditionPathExists).
 # 4.0.2: командная метка попадает в конфиг и до появления команды, если та в
@@ -107,18 +125,18 @@ hooks:
 config:
   keys:
     # Бинарь Teleport — параметры установки: смена — повтор `cream install teleport KEY=…`.
-    TELEPORT_VERSION: {type: 're:^[0-9]+\.[0-9]+\.[0-9]+$', default: "18.10.0", scope: install,
-                       description: "версия Teleport; не новее кластера, для bound_keypair — не ниже 18.8.0"}
+    TELEPORT_VERSION: {type: 're:^[0-9]+\.[0-9]+\.[0-9]+$', default: "", empty: true, scope: install,
+                       description: "версия Teleport; пусто — поставленная, а ничего не стоит — пина форка каталога; не новее кластера, для bound_keypair — не ниже 18.8.0"}
     TELEPORT_SHA256: {type: 're:^[0-9a-f]{64}$', default: "", empty: true, scope: install,
-                      description: "sha256 тарбола архитектуры машины; пусто — .sha256 с cdn.teleport.dev"}
+                      description: "sha256 тарбола архитектуры машины; пусто — из пина форка (раздача портала) или .sha256 CDN (TELEPORT_MIRROR=https://cdn.teleport.dev)"}
     TELEPORT_MIRROR: {type: 're:^https?://[A-Za-z0-9.:/-]+$', default: "", empty: true, scope: install,
-                      description: "база зеркала <base>/binaries/teleport/<ver>/<тарбол>; пусто — cdn.teleport.dev"}
+                      description: "база зеркала <base>/binaries/teleport/<ver>/<тарбол>; https://cdn.teleport.dev — официальный CDN (только явно); пусто — раздача портала"}
     TELEPORT_TARBALL: {type: path, default: "", empty: true, scope: install,
                        description: "локальный тарбол (офлайн, нужен TELEPORT_SHA256); взаимоисключим с TELEPORT_MIRROR и TELEPORT_DIST"}
     TELEPORT_DIST: {type: 're:^https://[A-Za-z0-9.:/-]+$', default: "", empty: true, scope: install,
-                    description: "раздача портала Stvor <база>/teleport/<тег>/<тарбол>; только с TELEPORT_TAG и TELEPORT_SHA256"}
+                    description: "раздача портала Stvor https://<домен>/dist: <база>/teleport/<тег>/<тарбол>; без тега и суммы — из пина форка при первой установке; пусто — раздача привязанного агента"}
     TELEPORT_TAG: {type: 're:^v[0-9]+\.[0-9]+\.[0-9]+-stvor\.[0-9]+$', default: "", empty: true, scope: install,
-                   description: "тег сборки форка vX.Y.Z-stvor.N (X.Y.Z = TELEPORT_VERSION); с TELEPORT_DIST или TELEPORT_TARBALL"}
+                   description: "тег сборки форка vX.Y.Z-stvor.N (X.Y.Z = TELEPORT_VERSION); с раздачей портала или TELEPORT_TARBALL; пусто при первой установке с раздачи — тег пина"}
     # Подключение. Регулярные выражения — те же, что в files/teleport.sh (KEY_TYPE):
     # значения ложатся в YAML в двойных кавычках, кавычек и `$` в них нет.
     TELEPORT_PROXY: {type: 're:^[a-z0-9][a-z0-9.-]{0,252}(:[0-9]{1,5})?$', default: "", empty: true,
