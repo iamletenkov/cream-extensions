@@ -100,7 +100,7 @@ HUP новейшему процессу Teleport с подтверждением
 |---|---|---|---|
 | `STVOR_AGENT_VERSION` | строка `^[0-9]+\.[0-9]+\.[0-9]+$` | пусто | версия пакета агента; задаётся вместе с STVOR_AGENT_SHA256, пусто — пин каталога (files/pin.env), только при первой установке: пакет стоит — не трогается *(только при установке)* |
 | `STVOR_AGENT_SHA256` | строка `^[0-9a-f]{64}$` | пусто | sha256 .deb архитектуры машины; задаётся вместе с STVOR_AGENT_VERSION *(только при установке)* |
-| `STVOR_AGENT_MIRROR` | `str` | пусто | устарел (адрес с версией ломается на подъёме пина) — STVOR_AGENT_DIST; база зеркала, файл плоско <база>/stvor-agent_<версия>_<arch>.deb; пусто — база источника cream, нет её — релиз GitHub *(только при установке)* |
+| `STVOR_AGENT_MIRROR` | `str` | пусто | устарел (адрес с версией ломается на подъёме пина) — STVOR_AGENT_DIST; база зеркала, файл плоско <база>/stvor-agent_<версия>_<arch>.deb; пусто — база источника cream, нет и её — отказ *(только при установке)* |
 | `STVOR_AGENT_DIST` | строка `^https://[A-Za-z0-9.:/-]+$` | пусто | раздача портала Stvor https://<домен>/dist: файл <DIST>/stvor-agent/v<версия>/stvor-agent_<версия>_<arch>.deb, версия — пары или пина; взаимоисключим с STVOR_AGENT_MIRROR; при STVOR_AGENT_DEB не используется; пусто — база и ключ источника cream (CREAM_SOURCE_DIST, CREAM_SOURCE_TOKEN) *(только при установке)* |
 | `STVOR_AGENT_DEB` | `path` | пусто | локальный .deb (офлайн, абсолютный путь); главнее STVOR_AGENT_DIST и STVOR_AGENT_MIRROR (они тогда не используются) *(только при установке)* |
 | `STVOR_AGENT_AUTH_FILE` | `path` | пусто | устарел (ключ — у источника cream, cream source add … --auth-file); файл с ключом зеркала (sbk_ сборщика для закрытого /dist портала, секрет сборки): Authorization: Bearer только к STVOR_AGENT_DIST или STVOR_AGENT_MIRROR, на stdin curl — не в argv и не на диске *(только при установке)* |
@@ -158,9 +158,12 @@ cream) версии не называют и тоже ничего не меня
   (`STVOR_AGENT_PIN_VERSION`, `STVOR_AGENT_PIN_SHA256_AMD64`,
   `STVOR_AGENT_PIN_SHA256_ARM64`). Задана одна из двух — отказ: явная пара
   побеждает пин целиком и не добирается из него. Пин без версии или без суммы
-  своей архитектуры — отказ до сети. Без явного источника и базы источника cream — релиз GitHub
-  `…/releases/download/v<версия>/stvor-agent_<версия>_<arch>.deb`. Архитектура —
-  `dpkg --print-architecture`: `amd64` или `arm64`.
+  своей архитектуры — отказ до сети. Архитектура — `dpkg --print-architecture`: `amd64` или
+  `arm64`.
+- **Источника нет — отказ** (с 4.8.0). Нет ни `STVOR_AGENT_DEB`, `_DIST`, `_MIRROR`, ни базы
+  источника cream — «источника нет» до сети, стоящий пакет не тронут. Запасного адреса у
+  расширения нет: релиз GitHub — только явным `STVOR_AGENT_MIRROR`. Пакет стоит, а версия не
+  задана или та же — источник не нужен: ничего не качается, код 0.
 
 Настройки службы (`STVOR_AGENT_INTERVAL`, `STVOR_AGENT_LOG_LEVEL`, `STVOR_AGENT_NEIGHBORS_OFF`) лежат в
 `/etc/cream/stvor-agent/config`; служба читает его как `EnvironmentFile`:
@@ -188,8 +191,7 @@ URL=https://<домен> WAIT=0` последней командой (код 75 
 сборки `connect` отказывает.
 
 ```dockerfile
-RUN_COMMAND cream install --with-deps stvor-agent
-# закрытый /dist: .deb с базы источника stvor и по его ключу (источник добавлен с --dist и --auth-file)
+# .deb с базы источника stvor и по его ключу (источник добавлен с --dist и --auth-file)
 RUN_COMMAND --mount=type=secret,id=stvor-dist cream install stvor/stvor-agent
 ```
 
@@ -213,7 +215,7 @@ RUN_COMMAND --mount=type=secret,id=stvor-dist cream install stvor/stvor-agent
 
 - **V** — `make cream-validate`, `tools/lint-hooks.sh`, `make check-names`.
 - **H** — `tests/test-stvor-agent.sh` (его зовёт `tools/check.sh`): манифест, пин,
-  выбор источника, сверка суммы, отказ при неполном пине, явные версия и сумма
+  выбор источника, отказ без источника до сети, сверка суммы, отказ при неполном пине, явные версия и сумма
   побеждают пин, база и ключ источника cream (401/403, без ключа, без базы, ключ не в
   выводе, argv и окружении детей), `.deb` главнее раздачи из домена, пин — только при первой установке (стоящий пакет без явной версии
   `install`/`upgrade` не трогают, назначение с парой и `.deb` ставится), reload меток после `dpkg -i` (не в фазе build), токен не попадает в argv и окружение `curl`/`dpkg`/
@@ -221,5 +223,6 @@ RUN_COMMAND --mount=type=secret,id=stvor-dist cream install stvor/stvor-agent
   `status` (блок `telemetry`, агент до 4.1.0, не включён, нет пакета, не JSON). При `CREAM_DEB=<.deb>` (или кеше пина
   `tools/cream-pin.env`) и docker — ещё прогон настоящим cream в `debian:12`:
   drop-in на месте после `install`, убран `remove`.
-- **L** — `make test-live EXT=stvor-agent` (`tests/live.env`: поверх `teleport`;
-  `debian-12`, `ubuntu-20.04`, `ubuntu-24.04`).
+- **L** — `make test-live EXT=stvor-agent ARGS="--param STVOR_AGENT_MIRROR=<база с .deb пина>"`
+  (`tests/live.env`: поверх `teleport`; `debian-12`, `ubuntu-20.04`, `ubuntu-24.04`); без
+  источника хук отказывает. В CI `.deb` отдаёт локальное зеркало (`.github/workflows/live.yml`).

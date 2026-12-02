@@ -33,7 +33,7 @@ check(){ local what="$1"; shift; if "$@"; then ok; else bad "$what"; fi; }
 check_not(){ local what="$1"; shift; if "$@"; then bad "$what"; else ok; fi; }
 eq(){ local what="$1" want="$2" got="$3"; if [[ "$want" == "$got" ]]; then ok; else bad "$what: ждали [$want], получили [$got]"; fi; }
 
-GH=https://github.com/iamletenkov/stvor-agent/releases/download
+DIST=https://portal.example.org/dist
 MIRROR=https://portal.example.org/dist/teleport
 BASE_PATH="$PATH"
 TOKEN="tok-$RANDOM$RANDOM-label-secret"
@@ -255,25 +255,25 @@ fi
 
 echo "== источник: чистые функции =="
 eq "имя пакета" stvor-agent_4.0.0_arm64.deb "$(pure sa_deb_name 4.0.0 arm64)"
-eq "по умолчанию — релиз GitHub" "$GH/v4.0.0/stvor-agent_4.0.0_amd64.deb" "$(pure sa_url 4.0.0 amd64 '')"
+eq "раздача — каталог версии" "$DIST/stvor-agent/v4.0.0/stvor-agent_4.0.0_amd64.deb" "$(pure sa_url 4.0.0 amd64 '' "$DIST")"
 eq "зеркало — плоско" "$MIRROR/stvor-agent_4.0.0_amd64.deb" "$(pure sa_url 4.0.0 amd64 "$MIRROR")"
 eq "зеркало со слешем" "$MIRROR/stvor-agent_4.0.1_arm64.deb" "$(pure sa_url 4.0.1 arm64 "$MIRROR/")"
 
 # ===========================================================================
 echo "== install: выбор источника и сверка суммы =="
 new_root
-out="$(hook install 2>&1)"; rc=$?
+out="$(hook install STVOR_AGENT_DIST="$DIST" 2>&1)"; rc=$?
 eq "пин каталога — код 0" 0 "$rc"
-eq "пин каталога — релиз GitHub" "curl $GH/v4.0.0/stvor-agent_4.0.0_amd64.deb" "$(net)"
+eq "пин каталога — файл версии пина с раздачи" "curl $DIST/stvor-agent/v4.0.0/stvor-agent_4.0.0_amd64.deb" "$(net)"
 eq "пин каталога — dpkg -i того самого файла" "dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$(installed)"
 check_not "рабочий каталог убран" workdir_left
 check "подсказка про enable" grep -q 'stvor-agent enable' <<< "$out"
 check_not "службу хук не трогает" grep -q '^systemctl\|^stvor-agent' <<< "$(calls)"
 
 new_root; echo arm64 > "$FAKE/arch"
-hook install >/dev/null 2>&1; rc=$?
+hook install STVOR_AGENT_DIST="$DIST" >/dev/null 2>&1; rc=$?
 eq "arm64 — код 0" 0 "$rc"
-eq "arm64 — свой файл и своя сумма" "curl $GH/v4.0.0/stvor-agent_4.0.0_arm64.deb
+eq "arm64 — свой файл и своя сумма" "curl $DIST/stvor-agent/v4.0.0/stvor-agent_4.0.0_arm64.deb
 dpkg -i stvor-agent_4.0.0_arm64.deb $SUM_ARM64" "$(calls)"
 
 new_root
@@ -336,13 +336,36 @@ for n in 16 512; do
     eq "ключ /dist длиной $n — Authorization: Bearer" "Authorization: Bearer $(kkey "$n")" \
         "$(cat "$FAKE/curl.headers" 2>/dev/null)"
 done
-# Without a mirror the key has nowhere to go: GitHub never gets it.
+# Without a base the key has nowhere to go: no source — a refusal.
 new_root; printf '%s\n' "$KEY" > "$ROOT/tmp/dist.key"
-hook install STVOR_AGENT_AUTH_FILE="$ROOT/tmp/dist.key" >/dev/null 2>&1
-check_not "ключ /dist без зеркала — GitHub его не получает" test -s "$FAKE/curl.headers"
+out="$(hook install STVOR_AGENT_AUTH_FILE="$ROOT/tmp/dist.key" 2>&1)"; rc=$?
+check "ключ /dist без раздачи и зеркала — отказ" test "$rc" -ne 0
+eq "ключ /dist без раздачи и зеркала — ничего не сделано" "" "$(calls)"
+check_not "ключ /dist без раздачи и зеркала — ключ не в журнале" grep -qF -- "$KEY" <<< "$out"
+# GitHub — only by an explicit mirror (the files of a release lie flat).
+new_root; GH_MIRROR=https://github.com/iamletenkov/stvor-agent/releases/download/v4.0.0
+hook install STVOR_AGENT_MIRROR="$GH_MIRROR" >/dev/null 2>&1; rc=$?
+eq "GitHub — только явным зеркалом" "0 curl $GH_MIRROR/stvor-agent_4.0.0_amd64.deb" "$rc $(net)"
+# No source at all (no DEB, DIST, MIRROR and no base of the cream source) — a refusal
+# that names the sources, before any network: by the pin and by the explicit pair, by
+# either hook, on a live machine and in a build.
+for h in install upgrade; do
+    for v in "" 4.0.0; do
+        for ph in live build; do
+            new_root; what="$h $ph, версия «$v», источника нет"
+            out="$(PHASE="$ph" hook "$h" STVOR_AGENT_VERSION="$v" STVOR_AGENT_SHA256="${v:+$SUM_AMD64}" 2>&1)"; rc=$?
+            check "$what — отказ" test "$rc" -ne 0
+            eq "$what — ни сети, ни dpkg" "" "$(calls)"
+            check "$what — причина" grep -qF 'источника нет' <<< "$out"
+            for k in STVOR_AGENT_DIST STVOR_AGENT_DEB STVOR_AGENT_MIRROR 'cream source add'; do
+                check "$what — назван $k" grep -qF "$k" <<< "$out"
+            done
+            check_not "$what — рабочего каталога нет" workdir_left
+        done
+    done
+done
 # STVOR_AGENT_DIST — the distribution of the portal: <DIST>/stvor-agent/v<version>/<file>,
 # the version of the pair or of the catalog pin — a raise of the pin needs no new address.
-DIST=https://portal.example.org/dist
 new_root
 hook install STVOR_AGENT_DIST="$DIST/" >/dev/null 2>&1; rc=$?
 eq "раздача — код 0" 0 "$rc"
@@ -389,7 +412,7 @@ for bad in http://portal.example.org/dist 'https://portal.example.org/dist?x=1' 
 done
 # curl 7.68 (Ubuntu 20.04, Jetson Nano) does not know --retry-all-errors.
 new_root; echo 7.68.0 > "$FAKE/curl.version"
-hook install >/dev/null 2>&1; rc=$?
+hook install STVOR_AGENT_DIST="$DIST" >/dev/null 2>&1; rc=$?
 eq "curl 7.68 — код 0" 0 "$rc"
 check "curl 7.68 — --retry 5 без --retry-all-errors" grep -q -- '^-q -fL --retry 5 --retry-delay 5 ' "$FAKE/curl.argv"
 check_not "curl 7.68 — флага нет" grep -q -- '--retry-all-errors' "$FAKE/curl.argv"
@@ -433,31 +456,31 @@ check_not "зеркало не http(s) — отказ" hook install STVOR_AGENT_
 
 new_root
 printf 'not the package\n' > "$FAKE/deb-amd64"
-out="$(hook install 2>&1)"; rc=$?
+out="$(hook install STVOR_AGENT_DIST="$DIST" 2>&1)"; rc=$?
 check "сумма не та — отказ" test "$rc" -ne 0
 check "сумма не та — текст" grep -q 'sha256 пакета не совпал' <<< "$out"
 eq "сумма не та — dpkg не звался" "" "$(installed)"
 check_not "сумма не та — рабочий каталог убран" workdir_left
 
 new_root; touch "$FAKE/curl-fails"
-out="$(hook install 2>&1)"; rc=$?
+out="$(hook install STVOR_AGENT_DIST="$DIST" 2>&1)"; rc=$?
 check "не скачался — отказ" test "$rc" -ne 0
 check "не скачался — текст" grep -q 'не скачался' <<< "$out"
 eq "не скачался — dpkg не звался" "" "$(installed)"
 
 new_root; echo armhf > "$FAKE/arch"
-check_not "armhf — отказ" hook install 2>/dev/null
+check_not "armhf — отказ" hook install STVOR_AGENT_DIST="$DIST" 2>/dev/null
 eq "armhf — сеть не трогалась" "" "$(net)"
 
 echo "== install: пин и явные версия с суммой =="
 new_root
 X="$(printf 'a%.0s' {1..64})"
-out="$(hook install STVOR_AGENT_VERSION=4.0.1 2>&1)"; rc=$?
+out="$(hook install STVOR_AGENT_DIST="$DIST" STVOR_AGENT_VERSION=4.0.1 2>&1)"; rc=$?
 check "версия без суммы — отказ" test "$rc" -ne 0
 check "версия без суммы — текст" grep -q 'STVOR_AGENT_SHA256' <<< "$out"
 eq "версия без суммы — ничего не сделано" "" "$(calls)"
 new_root
-out="$(hook install STVOR_AGENT_SHA256="$X" 2>&1)"; rc=$?
+out="$(hook install STVOR_AGENT_DIST="$DIST" STVOR_AGENT_SHA256="$X" 2>&1)"; rc=$?
 check "сумма без версии — отказ" test "$rc" -ne 0
 check "сумма без версии — текст" grep -q 'STVOR_AGENT_VERSION' <<< "$out"
 eq "сумма без версии — ничего не сделано" "" "$(calls)"
@@ -465,46 +488,46 @@ eq "сумма без версии — ничего не сделано" "" "$(c
 new_root
 printf 'fake stvor-agent 4.1.0\n' > "$FAKE/deb-amd64"
 S410="$(sha256sum < "$FAKE/deb-amd64" | cut -d' ' -f1)"
-hook install STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$S410" >/dev/null 2>&1; rc=$?
+hook install STVOR_AGENT_DIST="$DIST" STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$S410" >/dev/null 2>&1; rc=$?
 eq "явные версия и сумма — код 0" 0 "$rc"
-eq "явные версия и сумма побеждают пин" "curl $GH/v4.1.0/stvor-agent_4.1.0_amd64.deb
+eq "явные версия и сумма побеждают пин" "curl $DIST/stvor-agent/v4.1.0/stvor-agent_4.1.0_amd64.deb
 dpkg -i stvor-agent_4.1.0_amd64.deb $S410" "$(calls)"
 
 new_root
 pin 4.0.0 "$X" "$SUM_ARM64"
-out="$(hook install STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256="$SUM_AMD64" 2>&1)"; rc=$?
+out="$(hook install STVOR_AGENT_DIST="$DIST" STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256="$SUM_AMD64" 2>&1)"; rc=$?
 eq "явная сумма побеждает пин той же версии" "dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$(installed)"
 
 new_root
 pin 4.0.0 "$X" "$SUM_ARM64"
-out="$(hook install STVOR_AGENT_SHA256="$SUM_AMD64" STVOR_AGENT_VERSION= 2>&1)"; rc=$?
+out="$(hook install STVOR_AGENT_DIST="$DIST" STVOR_AGENT_SHA256="$SUM_AMD64" STVOR_AGENT_VERSION= 2>&1)"; rc=$?
 check "неполная пара не добирается из пина — отказ" test "$rc" -ne 0
 
 new_root; pin "" "$SUM_AMD64" "$SUM_ARM64"
-out="$(hook install 2>&1)"; rc=$?
+out="$(hook install STVOR_AGENT_DIST="$DIST" 2>&1)"; rc=$?
 check "пин без версии — отказ" test "$rc" -ne 0
 check "пин без версии — текст про пин" grep -q 'пин' <<< "$out"
 eq "пин без версии — сеть не трогалась" "" "$(net)"
 new_root; pin 4.0.0 "$SUM_AMD64" ""; echo arm64 > "$FAKE/arch"
-out="$(hook install 2>&1)"; rc=$?
+out="$(hook install STVOR_AGENT_DIST="$DIST" 2>&1)"; rc=$?
 check "пин без суммы своей архитектуры — отказ" test "$rc" -ne 0
 eq "пин без суммы своей архитектуры — сеть не трогалась" "" "$(net)"
 new_root; pin 4.0.0 "$SUM_AMD64" ""
-hook install >/dev/null 2>&1; rc=$?
+hook install STVOR_AGENT_DIST="$DIST" >/dev/null 2>&1; rc=$?
 eq "пин без суммы чужой архитектуры — amd64 ставится" 0 "$rc"
 new_root; pin 4.0 "$SUM_AMD64" "$SUM_ARM64"
-check_not "пин: версия не X.Y.Z — отказ" hook install 2>/dev/null
+check_not "пин: версия не X.Y.Z — отказ" hook install STVOR_AGENT_DIST="$DIST" 2>/dev/null
 new_root; pin 4.0.0 "${SUM_AMD64:0:63}" "$SUM_ARM64"
-check_not "пин: сумма не 64 hex — отказ" hook install 2>/dev/null
+check_not "пин: сумма не 64 hex — отказ" hook install STVOR_AGENT_DIST="$DIST" 2>/dev/null
 eq "пин: сумма не 64 hex — сеть не трогалась" "" "$(net)"
 new_root; rm "$ROOT/ext/files/pin.env"
-check_not "нет files/pin.env — отказ" hook install 2>/dev/null
+check_not "нет files/pin.env — отказ" hook install STVOR_AGENT_DIST="$DIST" 2>/dev/null
 new_root; rm "$ROOT/ext/files/pin.env"
-hook install STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256="$SUM_AMD64" >/dev/null 2>&1; rc=$?
+hook install STVOR_AGENT_DIST="$DIST" STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256="$SUM_AMD64" >/dev/null 2>&1; rc=$?
 eq "нет files/pin.env, явные версия и сумма — код 0" 0 "$rc"
 new_root
-check_not "STVOR_AGENT_VERSION не X.Y.Z — отказ" hook install STVOR_AGENT_VERSION='4.0.0;x' STVOR_AGENT_SHA256="$SUM_AMD64" 2>/dev/null
-check_not "STVOR_AGENT_SHA256 не hex — отказ" hook install STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256=XYZ 2>/dev/null
+check_not "STVOR_AGENT_VERSION не X.Y.Z — отказ" hook install STVOR_AGENT_DIST="$DIST" STVOR_AGENT_VERSION='4.0.0;x' STVOR_AGENT_SHA256="$SUM_AMD64" 2>/dev/null
+check_not "STVOR_AGENT_SHA256 не hex — отказ" hook install STVOR_AGENT_DIST="$DIST" STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256=XYZ 2>/dev/null
 eq "неверные ключи — ничего не сделано" "" "$(calls)"
 
 echo "== install: повтор и обновление =="
@@ -514,7 +537,7 @@ eq "та же версия уже стоит — код 0" 0 "$rc"
 eq "та же версия уже стоит — ни сети, ни dpkg" "" "$(calls)"
 check "та же версия уже стоит — строка" grep -q 'уже установлен' <<< "$out"
 new_root
-PHASE=build hook install >/dev/null 2>&1; rc=$?
+PHASE=build hook install STVOR_AGENT_DIST="$DIST" >/dev/null 2>&1; rc=$?
 eq "фаза build — пакет ставится" "0 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$rc $(installed)"
 
 echo "== пин каталога — только для первой установки (Stvor Р14) =="
@@ -549,6 +572,19 @@ eq "upgrade, стоит, пина нет — код 0, ничего" "0 " "$rc $
 new_root; echo 3.1.0 > "$FAKE/installed"
 check_not "стоит, неполная пара — отказ" hook upgrade STVOR_AGENT_VERSION=4.0.1 2>/dev/null
 eq "стоит, неполная пара — ничего не сделано" "" "$(calls)"
+# The pair of the domain is in place and no source (a robot put on from a release of
+# GitHub, cream keeps its pair) — nothing to do, not a refusal.
+for h in install upgrade; do
+    new_root; echo 4.1.0 > "$FAKE/installed"
+    hook "$h" STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$X" >/dev/null 2>&1; rc=$?
+    eq "$h, пара домена уже стоит, источника нет — код 0, ничего" "0 " "$rc $(calls)"
+    # Another version named and nowhere to take it from — a refusal, the package as it was.
+    new_root; echo 4.0.0 > "$FAKE/installed"
+    out="$(hook "$h" STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$X" 2>&1)"; rc=$?
+    check "$h, названа другая версия, источника нет — отказ" test "$rc" -ne 0
+    eq "$h, названа другая версия, источника нет — пакет не тронут" "" "$(calls)"
+    check "$h, названа другая версия, источника нет — причина" grep -qF 'источника нет' <<< "$out"
+done
 # The assignment of the portal (the agent: the pair and the local .deb) works as before.
 new_root; echo 3.1.0 > "$FAKE/installed"
 printf 'fake stvor-agent 4.1.0\n' > "$TMP/assigned.deb"
@@ -567,8 +603,8 @@ eq "явная пара с раздачей при стоящем пакете �
 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$rc $(calls)"
 # The first install — the pin, by either hook (a failed first install is retried by upgrade).
 new_root
-hook upgrade >/dev/null 2>&1; rc=$?
-eq "первая установка хуком upgrade — пин" "0 curl $GH/v4.0.0/stvor-agent_4.0.0_amd64.deb
+hook upgrade STVOR_AGENT_DIST="$DIST" >/dev/null 2>&1; rc=$?
+eq "первая установка хуком upgrade — пин" "0 curl $DIST/stvor-agent/v4.0.0/stvor-agent_4.0.0_amd64.deb
 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$rc $(calls)"
 
 echo "== install: метку применяет teleport, обёртка его не дёргает =="
@@ -578,13 +614,13 @@ echo "== install: метку применяет teleport, обёртка его 
 # A second start of teleport-apps.service from here only met the old process
 # still draining after the first HUP and cost a restart (debian-12, 2026-10-19).
 new_root; mkdir -p "$ROOT/run/systemd/system"
-hook install >/dev/null 2>&1; rc=$?
+hook install STVOR_AGENT_DIST="$DIST" >/dev/null 2>&1; rc=$?
 eq "live, systemd — код 0" 0 "$rc"
 eq "live, systemd — только curl и dpkg, без teleport-apps.service" \
-    "curl $GH/v4.0.0/stvor-agent_4.0.0_amd64.deb
+    "curl $DIST/stvor-agent/v4.0.0/stvor-agent_4.0.0_amd64.deb
 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$(calls)"
 new_root; mkdir -p "$ROOT/run/systemd/system"; echo 3.1.0 > "$FAKE/installed"
-hook upgrade CREAM_PREV_VERSION=3.1.0 STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256="$SUM_AMD64" >/dev/null 2>&1; rc=$?
+hook upgrade STVOR_AGENT_DIST="$DIST" CREAM_PREV_VERSION=3.1.0 STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256="$SUM_AMD64" >/dev/null 2>&1; rc=$?
 eq "upgrade, systemd — teleport-apps.service не трогается" "0 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64 " \
     "$rc $(installed) $(grep '^systemctl' "$FAKE/calls")"
 check_not "в коде обёртки нет запуска teleport-apps.service" grep -qE "systemctl[^#]*teleport-apps" "$EXT/files/agent.sh" "$EXT"/hooks/*
@@ -628,12 +664,14 @@ out="$(hook install "${SRC_NOKEY[@]}" 2>&1)"; rc=$?
 eq "источник без ключа — код 0, с базы" "0 curl $DIST/stvor-agent/v4.0.0/stvor-agent_4.0.0_amd64.deb" "$rc $(net)"
 check_not "источник без ключа — без заголовка" test -s "$FAKE/curl.headers"
 check "источник без ключа — только https" grep -qF -- '--proto =https --proto-redir =https' "$FAKE/curl.argv"
-# Without the base: the default source (the GitHub release); a key without a base has
-# no destination and never leaves (cream does not pass it, the hook does not use it).
+# Without the base there is no source: a refusal before any network; a key without a
+# base has no destination (cream does not pass it, the hook does not use it).
 new_root
-hook install CREAM_SOURCE_NAME=stvor CREAM_SOURCE_TOKEN="$SKEY" >/dev/null 2>&1; rc=$?
-eq "источник без базы — релиз GitHub" "0 curl $GH/v4.0.0/stvor-agent_4.0.0_amd64.deb" "$rc $(net)"
-check_not "источник без базы — ключ не уходит" test -s "$FAKE/curl.headers"
+out="$(hook install CREAM_SOURCE_NAME=stvor CREAM_SOURCE_TOKEN="$SKEY" 2>&1)"; rc=$?
+check "источник без базы — отказ" test "$rc" -ne 0
+eq "источник без базы — ничего не сделано" "" "$(calls)"
+check "источник без базы — причина" grep -qF 'источника нет' <<< "$out"
+check_not "источник без базы — ключ не в журнале" grep -qF -- "$SKEY" <<< "$out"
 # 401/403 of the distribution: a refusal that names the cause, the key not in it.
 for st in 401 403; do
     new_root; echo "$st" > "$FAKE/curl-status"
@@ -727,15 +765,15 @@ check "стоит другая версия, .deb назначения удал�
 
 echo "== upgrade =="
 new_root; echo 3.1.0 > "$FAKE/installed"
-hook upgrade CREAM_PREV_VERSION=3.1.0 STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256="$SUM_AMD64" >/dev/null 2>&1; rc=$?
+hook upgrade STVOR_AGENT_DIST="$DIST" CREAM_PREV_VERSION=3.1.0 STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256="$SUM_AMD64" >/dev/null 2>&1; rc=$?
 eq "upgrade с явной парой — код 0" 0 "$rc"
-eq "upgrade с явной парой — новый пакет тем же путём" "curl $GH/v4.0.0/stvor-agent_4.0.0_amd64.deb
+eq "upgrade с явной парой — новый пакет тем же путём" "curl $DIST/stvor-agent/v4.0.0/stvor-agent_4.0.0_amd64.deb
 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$(calls)"
 new_root; echo 4.0.0 > "$FAKE/installed"
 hook upgrade CREAM_PREV_VERSION=4.0.0 >/dev/null 2>&1; rc=$?
 eq "upgrade без новой версии агента — ничего" "0 " "$rc $(calls)"
 new_root
-check_not "upgrade с неполной парой — отказ" hook upgrade STVOR_AGENT_VERSION=4.0.1 2>/dev/null
+check_not "upgrade с неполной парой — отказ" hook upgrade STVOR_AGENT_DIST="$DIST" STVOR_AGENT_VERSION=4.0.1 2>/dev/null
 
 echo "== remove =="
 new_root; echo 4.0.0 > "$FAKE/installed"
@@ -842,12 +880,12 @@ echo "== токен меток не уходит в dpkg и stvor-agent =="
 for scenario in install upgrade remove; do
     new_root
     [[ "$scenario" == remove ]] && echo 4.0.0 > "$FAKE/installed"
-    hook "$scenario" STVOR_AGENT_TOKEN="$TOKEN" LABEL_TOKEN="$TOKEN" >/dev/null 2>&1
+    hook "$scenario" STVOR_AGENT_DIST="$DIST" STVOR_AGENT_TOKEN="$TOKEN" LABEL_TOKEN="$TOKEN" >/dev/null 2>&1
     check "$scenario: фейки вызывались" test -s "$FAKE/calls"
     check_not "$scenario: токена нет в argv/окружении curl, dpkg, stvor-agent" token_leaked
 done
 new_root
-hook install STVOR_AGENT_TOKEN="$TOKEN" >/dev/null 2>&1
+hook install STVOR_AGENT_DIST="$DIST" STVOR_AGENT_TOKEN="$TOKEN" >/dev/null 2>&1
 check_not "dpkg получает чистое окружение (без ключей домена)" grep -q '^STVOR_AGENT_' "$FAKE/dpkg.env"
 check "файл токена хук не трогал" grep -qF "token=$TOKEN" "$ROOT/etc/stvor-agent/token"
 

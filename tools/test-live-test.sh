@@ -19,7 +19,8 @@
 # отказы вызова до контейнера (код 2): --preseed с .. или с /, неизвестный и
 # кривой --variant, кривое имя пакета, относительный путь LIVE_EXPECT_RESTORED,
 # LIVE_DEPS_FORCE_REMOVE не из LIVE_DEPS. Плюс приёмка плана: настоящее расширение
-# stvor-agent (с teleport) — LIVE_REAL=1 (сеть: тарбол Teleport, .deb агента).
+# stvor-agent (с teleport) — LIVE_REAL=1 (сеть: тарбол Teleport, .deb агента с базы
+# LIVE_MIRROR — обязательна: запасного источника у расширения нет).
 #
 # Тяжёлая (контейнеры с systemd): не входит в make ci; цель make test-live-self.
 # Нужны docker и cream по пину (tools/cream-deb.sh; локально — CREAM_DEB=<.deb>).
@@ -99,9 +100,11 @@ run remove-not-forced 1 "FAIL cream remove: код 67" --variant noforce live-pr
 run unknown 2 "нет (или не одно)" live-nope
 run bad-distro 2 "неизвестный дистрибутив" --distro debian-11 live-ok
 
-if [[ "${LIVE_REAL:-}" == 1 ]]; then
+if [[ "${LIVE_REAL:-}" == 1 && -z "${LIVE_MIRROR:-}" ]]; then
+    bad "LIVE_REAL=1: нужен LIVE_MIRROR=<база, где лежит stvor-agent_<v>_<arch>.deb>"
+elif [[ "${LIVE_REAL:-}" == 1 ]]; then
     out="$(LIVE_LOGDIR="$LOGS/stvor-agent" "$HERE/live-test.sh" --distro "$DISTRO" --keep-image \
-        stvor-agent 2>&1)"; rc=$?
+        --param "STVOR_AGENT_MIRROR=$LIVE_MIRROR" stvor-agent 2>&1)"; rc=$?
     printf '%s\n' "$out" > "$LOGS/stvor-agent.out"
     if (( rc == 0 )); then ok; echo "ok   stvor-agent (настоящее расширение): зелёное"
     else bad "stvor-agent: код $rc ($LOGS/stvor-agent.out)"; tail -n 20 <<< "$out" >&2; fi

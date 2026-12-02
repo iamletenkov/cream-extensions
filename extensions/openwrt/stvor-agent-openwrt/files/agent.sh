@@ -31,9 +31,12 @@
 #   STVOR_AGENT_AUTH_FILE  absolute path of a file with the bearer of the mirror (sbk_
 #       of the portal /dist): on the stdin of curl (curl -H @-), https only, never in
 #       argv, never in a file of this machine (the flash keeps a deleted file)
-#   STVOR_AGENT_TARBALL  absolute path of a local tar.gz (offline); DIST, MIRROR and
-#       TARBALL exclude each other
-#   default source — the GitHub release of the version
+#   STVOR_AGENT_TARBALL  absolute path of a local tar.gz (offline, an assignment of the
+#       portal); it wins over DIST and MIRROR, which exclude each other
+#   none of them — a refusal before any network (the owner, 2026-12-02: everything from
+#       Stvor; GitHub — only by an explicit STVOR_AGENT_MIRROR); the agent in place and
+#       no version named either — nothing to do. DIST or MIRROR without a version — the
+#       catalog pin, an upgrade too (unlike debian/stvor-agent)
 # The labels token is never an input here: `stvor-agent enable` takes it on
 # stdin. Children (curl, tar, stvor-agent) get a minimal environment of their
 # own, so nothing the caller had in its environment reaches them; the nested
@@ -53,7 +56,6 @@
 # PATH and the root through CREAM_ROOT — "procd runs" is the ubus socket
 # $CREAM_ROOT/var/run/ubus/ubus.sock.
 
-SA_RELEASES=https://github.com/iamletenkov/stvor-agent/releases/download
 RE_SA_VERSION='^[0-9]+\.[0-9]+\.[0-9]+$'
 RE_SA_SHA256='^[0-9a-f]{64}$'
 RE_SA_URL='^https?://[A-Za-z0-9._~:/%+-]+$'
@@ -99,14 +101,12 @@ sa_log(){ >&2 echo "stvor-agent: $*"; }
 sa_die(){ >&2 echo "stvor-agent: ОШИБКА: $*"; exit 1; }
 
 sa_tarball_name(){ echo "stvor-agent_$1_linux_$2.tar.gz"; }
-# sa_url <version> <arch> <mirror> [<dist>]
+# sa_url <version> <arch> <mirror> [<dist>]: one of the two is set (sa_need_source).
 sa_url(){
     if [[ -n "${4:-}" ]]; then
         echo "${4%/}/stvor-agent/v$1/$(sa_tarball_name "$1" "$2")"
-    elif [[ -n "$3" ]]; then
-        echo "${3%/}/$(sa_tarball_name "$1" "$2")"
     else
-        echo "$SA_RELEASES/v$1/$(sa_tarball_name "$1" "$2")"
+        echo "${3%/}/$(sa_tarball_name "$1" "$2")"
     fi
 }
 # sa_pin_get <file> <KEY>: the value of KEY= (data, not sourced).
@@ -160,12 +160,19 @@ sa_select(){
     SA_SHA256="$s"
 }
 
-# sa_check_source: STVOR_AGENT_DIST, STVOR_AGENT_MIRROR and STVOR_AGENT_TARBALL, before
-# any network.
+# sa_check_source: STVOR_AGENT_TARBALL, STVOR_AGENT_DIST and STVOR_AGENT_MIRROR, before
+# any network. The local file names exactly what goes on (its sum is checked): a DIST or
+# MIRROR next to it is not used, a line and not a refusal — the cream domain keeps the
+# install keys of the build and hands them to every later hook, next to the tar.gz of an
+# assignment; no download, no key read (as debian/stvor-agent).
 sa_check_source(){
     local mirror="${STVOR_AGENT_MIRROR:-}" tarball="${STVOR_AGENT_TARBALL:-}" dist="${STVOR_AGENT_DIST:-}" src
-    if [[ -n "$tarball" && ( -n "$mirror" || -n "$dist" ) ]]; then
-        sa_die "STVOR_AGENT_TARBALL взаимоисключающий с STVOR_AGENT_DIST и STVOR_AGENT_MIRROR — задайте один"
+    SA_BEARER=""
+    if [[ -n "$tarball" ]]; then
+        [[ -z "$dist" ]] || sa_log "STVOR_AGENT_DIST не используется: задан STVOR_AGENT_TARBALL"
+        [[ -z "$mirror" ]] || sa_log "STVOR_AGENT_MIRROR не используется: задан STVOR_AGENT_TARBALL"
+        [[ "$tarball" == /* ]] || sa_die "STVOR_AGENT_TARBALL=$tarball: нужен абсолютный путь"
+        return 0
     fi
     [[ -z "$mirror" || "$mirror" =~ $RE_SA_URL ]] || sa_die "STVOR_AGENT_MIRROR='$mirror': ожидали http(s) URL"
     if [[ -n "$dist" ]]; then
@@ -175,7 +182,6 @@ sa_check_source(){
         sa_log "STVOR_AGENT_MIRROR устарел: адрес с версией ломается на подъёме пина — задайте STVOR_AGENT_DIST=https://<домен>/dist"
     fi
     src="${dist:-$mirror}"
-    SA_BEARER=""
     if [[ -n "$src" && -n "${STVOR_AGENT_AUTH_FILE:-}" ]]; then
         if [[ -s "$STVOR_AGENT_AUTH_FILE" ]]; then
             IFS= read -r SA_BEARER < "$STVOR_AGENT_AUTH_FILE" || [[ -n "$SA_BEARER" ]] || SA_BEARER=""
@@ -187,11 +193,19 @@ sa_check_source(){
             sa_log "ВНИМАНИЕ: STVOR_AGENT_AUTH_FILE=$STVOR_AGENT_AUTH_FILE — файла нет, качаю без ключа"
         fi
     fi
-    if [[ -n "$tarball" ]]; then
-        [[ "$tarball" == /* ]] || sa_die "STVOR_AGENT_TARBALL=$tarball: нужен абсолютный путь"
-        [[ -f "$tarball" ]] || sa_die "STVOR_AGENT_TARBALL=$tarball: файла нет"
-    fi
     return 0
+}
+
+# sa_need_source: the pair is not in place — there must be a source to take it from,
+# before any network and before the records of the pair in place go. Apart from
+# sa_check_source: cream keeps the install keys in the domain and hands them to every
+# later hook — the pair in place needs neither a source nor the tar.gz it came from.
+sa_need_source(){
+    if [[ -n "${STVOR_AGENT_TARBALL:-}" ]]; then
+        [[ -f "$STVOR_AGENT_TARBALL" ]] || sa_die "STVOR_AGENT_TARBALL=$STVOR_AGENT_TARBALL: файла нет"
+    elif [[ -z "${STVOR_AGENT_DIST:-}${STVOR_AGENT_MIRROR:-}" ]]; then
+        sa_die "источника нет — укажите STVOR_AGENT_DIST=https://<домен>/dist (раздача Stvor), STVOR_AGENT_TARBALL (локальный tar.gz) или STVOR_AGENT_MIRROR"
+    fi
 }
 
 # sa_write_pin <version> <sha256>: the pin of the tar.gz in place, atomically
@@ -489,26 +503,42 @@ sa_restart_running(){
 # hooks/install, hooks/upgrade: tar.gz → sha256 → the binary and the init
 # scripts, the user, the directories, the services enabled (each starts only
 # with its token). A new version on a live machine restarts what runs.
+#
+# The agent in place, no version named and no source: the pair in place stays — the
+# catalog pin is not read, nothing is downloaded or restarted; the rights and the
+# services are set as always.
 sa_hook_install(){
-    local arch work file have="" s
+    local arch work file have="" s in_place=0
     arch="$(sa_arch)" || exit 1
-    sa_select "$arch"
-    sa_check_source
     [[ -f "$SA_INSTALLED" ]] && have="$(cat -- "$SA_INSTALLED")"
-    if [[ "$have" == "$SA_VERSION $SA_SHA256" && -x "$SA_BIN" && -x "$SA_INIT_DIR/stvor-agent" \
+    if [[ -n "$have" && -x "$SA_BIN" && -x "$SA_INIT_DIR/stvor-agent" \
         && -x "$SA_INIT_DIR/stvor-agent-telemetry" ]]; then
+        in_place=1
+    fi
+    if (( in_place )) && [[ -z "${STVOR_AGENT_VERSION:-}${STVOR_AGENT_SHA256:-}" \
+        && -z "${STVOR_AGENT_TARBALL:-}${STVOR_AGENT_DIST:-}${STVOR_AGENT_MIRROR:-}" ]]; then
+        SA_VERSION="${have%% *}" SA_SHA256="${have##* }"
+        sa_log "версия и источник не заданы — поставленный агент не трогаю, пин каталога не читаю"
+    else
+        sa_select "$arch"
+    fi
+    sa_check_source
+    if (( in_place )) && [[ "$have" == "$SA_VERSION $SA_SHA256" ]]; then
         sa_log "stvor-agent $SA_VERSION уже установлен"
     else
+        sa_need_source
         work="$(mktemp -d "${TMPDIR:-/tmp}/stvor-agent.XXXXXX")"
         # shellcheck disable=SC2064  # the path is fixed now, on purpose
         trap "rm -r -f -- '$work'" EXIT
-        # The pin and the record go before the download: a replacement cut short
-        # (a new binary in place, an init script not) never looks done — a rerun
-        # of the old pair fetches it again instead of pinning it over the new binary.
-        rm -f -- "$SA_PIN" "$SA_INSTALLED"
         file="$(sa_fetch "$work" "$arch")" || exit 1
         mkdir -p -- "$work/x"
         sa_unpack "$file" "$work/x" || exit 1
+        # The pin and the record go before the first file is replaced and not before the
+        # download (no key — 401, no network, a foreign sum: the agent in place stays and
+        # they tell of it): a replacement cut short (a new binary in place, an init script
+        # not) never looks done — a rerun of the old pair fetches it again instead of
+        # pinning it over the new binary.
+        rm -f -- "$SA_PIN" "$SA_INSTALLED"
         sa_put "$work/x/stvor-agent" "$SA_BIN" || sa_die "не установить ${SA_BIN#"$SA_ROOT"}"
         for s in "${SA_SERVICES[@]}"; do
             sa_put "$work/x/init.d/$s" "$SA_INIT_DIR/$s" || sa_die "не установить /etc/init.d/$s"
