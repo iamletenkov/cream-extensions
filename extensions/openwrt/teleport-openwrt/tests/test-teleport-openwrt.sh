@@ -109,7 +109,7 @@ if [[ -n "$out" ]]; then
     tail -c +$((have + 1)) "$FAKE/set" >> "$out"; exit 0
 fi
 net="$(cat "$FAKE/net")"
-[[ "$net" == up ]] && { echo "{\"server_version\":\"18.10.0\"}"; exit 0; }
+[[ "$net" == up ]] && { echo "{\"server_version\":\"18.11.1\"}"; exit 0; }
 exit "$net"'
     # cream set: the pairs into the domain file (the grammar of cream).
     ht_fake cream '[[ "$1" == set ]] || exit 0
@@ -175,7 +175,7 @@ act(){
     ( cd "$HT_EXT" && umask 022 && exec env -i "${envv[@]}" LD_PRELOAD= "$HT_EXT/actions/$a" "$@" ) > "$ROOT/out" 2>&1
 }
 installed(){
-    make_set 18.10.0
+    make_set 18.11.1
     ht_hook install TELEPORT_SHA256="$SET_SHA" TELEPORT_MIRROR=https://stvor.example.org/dist/teleport
 }
 join_line(){ act join TELEPORT_PROXY="$PROXY" TELEPORT_REGISTRATION_SECRET=- TELEPORT_ENV=dev "$@" <<< "$SECRET"; }
@@ -188,7 +188,7 @@ import sys, yaml
 o = yaml.safe_load(open(sys.argv[1])); d = yaml.safe_load(open(sys.argv[2]))
 bad = []
 # TELEPORT_VERSION parts on purpose: debian/teleport 5.0.0 has no default (the fork
-# pin of the catalog at the first install), teleport-openwrt keeps 18.10.0.
+# pin of the catalog at the first install), teleport-openwrt keeps 18.11.1.
 def ok(k, v):
     fields = ("type", "readonly", "scope", "secret") if k == "TELEPORT_VERSION" else \
         ("type", "default", "empty", "readonly", "scope", "secret")
@@ -196,7 +196,7 @@ def ok(k, v):
 if [ok(k, v) for k, v in o["config"]["keys"].items()] != [ok(k, v) for k, v in d["config"]["keys"].items()]:
     bad.append("config.keys")
 ov, dv = o["config"]["keys"]["TELEPORT_VERSION"], d["config"]["keys"]["TELEPORT_VERSION"]
-if (ov.get("default"), ov.get("empty")) != ("18.10.0", None): bad.append("TELEPORT_VERSION.openwrt")
+if (ov.get("default"), ov.get("empty")) != ("18.11.1", None): bad.append("TELEPORT_VERSION.openwrt")
 if (dv.get("default"), dv.get("empty")) != ("", True): bad.append("TELEPORT_VERSION.debian")
 if list(o["actions"]) != list(d["actions"]):
     bad.append("actions")
@@ -321,7 +321,7 @@ echo "== install: набор openwrt-<arch> с зеркала по sha256 =="
 setup
 installed; eq "install — 0" 0 "$?"
 check "url — набор openwrt-amd64 по раскладке зеркала" \
-    grep -q 'https://stvor.example.org/dist/teleport/binaries/teleport/18.10.0/teleport-v18.10.0-openwrt-amd64-bin.tar.gz' "$FAKE/curl.argv"
+    grep -q 'https://stvor.example.org/dist/teleport/binaries/teleport/18.11.1/teleport-v18.11.1-openwrt-amd64-bin.tar.gz' "$FAKE/curl.argv"
 check "бинарь в /opt/teleport/bin" test -x "$ROOT/opt/teleport/bin/teleport"
 check "fdpass-teleport в /opt/teleport/bin" test -x "$ROOT/opt/teleport/bin/fdpass-teleport"
 check "glibc-рантайм в /opt/teleport/lib" test -f "$ROOT/opt/teleport/lib/libc.so.6"
@@ -339,43 +339,43 @@ check_not "LD_PRELOAD до бинаря не дошёл" grep -qx set "$ROOT/fak
 installed; eq "повторный install — 0" 0 "$?"
 check "та же версия — без скачивания" test ! -s "$FAKE/curl.argv"
 check "та же версия — сказано" grep -q 'уже установлен' "$ROOT/out"
-eq "pin набора: версия и сумма" "TELEPORT_VERSION=18.10.0|TELEPORT_SHA256=$SET_SHA|" "$(tr '\n' '|' < "$S/installed-pin")"
+eq "pin набора: версия и сумма" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$SET_SHA|" "$(tr '\n' '|' < "$S/installed-pin")"
 eq "pin набора: 0600" 600 "$(stat -c %a "$S/installed-pin")"
 
 echo "== та же версия, другая сумма набора — набор заново и перезапуск =="
-# 2026-10-26: форк v18.10.0-stvor.3 -> stvor.4 — X.Y.Z та же, TELEPORT_SHA256 другая;
+# 2026-10-26: форк v18.11.1-stvor.3 -> stvor.4 — X.Y.Z та же, TELEPORT_SHA256 другая;
 # хук отвечал «уже установлен». Сумму поставленного набора хранит $S/installed-pin
 # (его же читает /etc/stvor/restore.sh Stvor после sysupgrade).
 pin(){ cat "$S/installed-pin" 2>/dev/null | tr '\n' '|'; }
 # install, not upgrade: an upgrade of a joined node restarts it anyway (render).
 reinstall(){ ht_hook install TELEPORT_SHA256="$1" TELEPORT_MIRROR=https://stvor.example.org/dist/teleport; }
 setup
-make_set 18.10.0 stvor.3; sha3="$SET_SHA"
+make_set 18.11.1 stvor.3; sha3="$SET_SHA"
 ht_hook install TELEPORT_SHA256="$sha3" TELEPORT_MIRROR=https://stvor.example.org/dist/teleport
 procd_up; echo up > "$FAKE/net"
 join_line; eq "join — 0" 0 "$?"
 check "агент работает" test -f "$FAKE/ubus.list"
-make_set 18.10.0 stvor.4; sha4="$SET_SHA"
+make_set 18.11.1 stvor.4; sha4="$SET_SHA"
 check "фикстура: у сборок разные суммы" test "$sha3" != "$sha4"
 : > "$FAKE/calls"; : > "$FAKE/curl.argv"
 reinstall "$sha4"; eq "другая сумма — 0" 0 "$?"
 check_not "другая сумма — не «уже установлен»" grep -q 'уже установлен' "$ROOT/out"
-check "другая сумма — набор скачан заново" grep -q 'teleport-v18.10.0-openwrt-amd64-bin.tar.gz' "$FAKE/curl.argv"
+check "другая сумма — набор скачан заново" grep -q 'teleport-v18.11.1-openwrt-amd64-bin.tar.gz' "$FAKE/curl.argv"
 check "другая сумма — бинарь новой сборки" grep -qx '# build stvor.4' "$ROOT/opt/teleport/bin/teleport"
 check "другая сумма — агент перезапущен" grep -qx 'init restart' "$FAKE/calls"
 check "другая сумма — сказано" grep -q 'сумма набора сменилась' "$ROOT/out"
-eq "другая сумма — pin новый" "TELEPORT_VERSION=18.10.0|TELEPORT_SHA256=$sha4|" "$(pin)"
+eq "другая сумма — pin новый" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$sha4|" "$(pin)"
 : > "$FAKE/calls"; : > "$FAKE/curl.argv"
 reinstall "$sha4"; eq "та же сумма — 0" 0 "$?"
 check "та же сумма — уже установлен" grep -q 'уже установлен' "$ROOT/out"
 check_not "та же сумма — без скачивания" test -s "$FAKE/curl.argv"
-eq "та же сумма — pin тот же" "TELEPORT_VERSION=18.10.0|TELEPORT_SHA256=$sha4|" "$(pin)"
+eq "та же сумма — pin тот же" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$sha4|" "$(pin)"
 # Installed before the pin was recorded: the sum of the set is unknown — once anew.
 rm -f "$S/installed-pin"
 : > "$FAKE/curl.argv"
 reinstall "$sha4"; eq "pin нет — 0" 0 "$?"
 check "pin нет — набор скачан" test -s "$FAKE/curl.argv"
-eq "pin нет — pin записан" "TELEPORT_VERSION=18.10.0|TELEPORT_SHA256=$sha4|" "$(pin)"
+eq "pin нет — pin записан" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$sha4|" "$(pin)"
 # The sum does not match: the pin is not the new one — dropped before the download,
 # so a replacement cut short never looks done (restore.sh of Stvor falls back to its recipe).
 bad_sha="$(printf 'e%.0s' {1..64})"
@@ -393,20 +393,20 @@ echo mips > "$FAKE/uname"
 installed; eq "mips — 1" 1 "$?"
 check "mips — не поддерживается" grep -q 'не поддерживается' "$ROOT/out"
 setup
-make_set 18.10.0
+make_set 18.11.1
 ht_hook install TELEPORT_MIRROR=https://stvor.example.org/dist/teleport; eq "без sha256 — 1" 1 "$?"
 check "без sha256 — причина" grep -q 'TELEPORT_SHA256' "$ROOT/out"
 check_not "без sha256 — ничего не скачано" test -s "$FAKE/curl.argv"
 setup
-make_set 18.10.0
+make_set 18.11.1
 ht_hook install TELEPORT_SHA256="$SET_SHA"; eq "без зеркала и файла — 1" 1 "$?"
 check "без зеркала — зеркало Stvor" grep -q 'Stvor' "$ROOT/out"
 setup
-make_set 18.10.0
+make_set 18.11.1
 ht_hook install TELEPORT_SHA256="$(printf '%064d' 0)" TELEPORT_MIRROR=https://stvor.example.org/x; eq "чужой sha256 — 1" 1 "$?"
 check_not "чужой sha256 — бинаря нет" test -e "$ROOT/opt/teleport/bin/teleport"
 setup
-make_set 18.10.0
+make_set 18.11.1
 cp "$FAKE/set" "$HT_TMP/local-set.tar.gz"
 ht_hook install TELEPORT_SHA256="$SET_SHA" TELEPORT_TARBALL="$HT_TMP/local-set.tar.gz"; eq "локальный набор — 0" 0 "$?"
 check "локальный набор — без сети" test ! -s "$FAKE/curl.argv"
@@ -414,7 +414,7 @@ check "локальный набор — файл оператора цел" tes
 
 echo "== install: раздача портала TELEPORT_DIST + TELEPORT_TAG, обрыв на LTE =="
 DIST=https://stvor.example.org/dist
-TAG=v18.10.0-stvor.5
+TAG=v18.11.1-stvor.5
 # agent_files [<proxy>] — what stvor-agent v2 lays: its config and the pinned roots.
 agent_files(){
     mkdir -p "$ROOT/etc/stvor-agent"
@@ -423,7 +423,7 @@ agent_files(){
     echo '-----BEGIN CERTIFICATE-----' > "$ROOT/etc/stvor-agent/roots.pem"
 }
 setup
-make_set 18.10.0 stvor.5
+make_set 18.11.1 stvor.5
 agent_files
 echo 2 > "$FAKE/cuts"
 ht_hook install TELEPORT_SHA256="$SET_SHA" TELEPORT_DIST="$DIST" TELEPORT_TAG="$TAG" \
@@ -434,23 +434,23 @@ check "dist — без proxy= прокси явно нет" bash -c '! grep -vF 
 check_not "dist — прокси окружения curl не видит" test -s "$FAKE/curl.env"
 eq "dist — три вызова curl (два обрыва)" 3 "$(grep -c . <<< "$dl")"
 check "dist — URL <база>/teleport/<тег>/<набор>" \
-    grep -qE " https://stvor\.example\.org/dist/teleport/v18\.10\.0-stvor\.5/teleport-v18\.10\.0-openwrt-amd64-bin\.tar\.gz$" <<< "$dl"
+    grep -qE " https://stvor\.example\.org/dist/teleport/v18\.11\.1-stvor\.5/teleport-v18\.11\.1-openwrt-amd64-bin\.tar\.gz$" <<< "$dl"
 check "dist — curl -q первым (без ~/.curlrc), по редиректу, только https" bash -c '! grep -v -- "^-q -fL .*--proto =https --proto-redir =https" <<< "$1"' _ "$dl"
 check "dist — повтор на любой ошибке" bash -c '! grep -v -- "--retry 5 --retry-all-errors" <<< "$1"' _ "$dl"
 check "dist — докачка частичного файла" bash -c '! grep -v -- " -C - -o " <<< "$1"' _ "$dl"
 check "dist — набор из частей на месте" grep -qx '# build stvor.5' "$ROOT/opt/teleport/bin/teleport"
-eq "dist — pin: сумма и тег сборки" "TELEPORT_VERSION=18.10.0|TELEPORT_SHA256=$SET_SHA|TELEPORT_TAG=$TAG|" "$(tr '\n' '|' < "$S/installed-pin")"
+eq "dist — pin: сумма и тег сборки" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$SET_SHA|TELEPORT_TAG=$TAG|" "$(tr '\n' '|' < "$S/installed-pin")"
 # A pin written before the tag was kept: the same set gains the tag without a download
 # (/etc/stvor/restore.sh of Stvor reads it after sysupgrade).
-printf 'TELEPORT_VERSION=18.10.0\nTELEPORT_SHA256=%s\n' "$SET_SHA" > "$S/installed-pin"
+printf 'TELEPORT_VERSION=18.11.1\nTELEPORT_SHA256=%s\n' "$SET_SHA" > "$S/installed-pin"
 : > "$FAKE/curl.argv"
 ht_hook install TELEPORT_SHA256="$SET_SHA" TELEPORT_DIST="$DIST" TELEPORT_TAG="$TAG"; eq "dist, старый pin — 0" 0 "$?"
 check_not "dist, старый pin — без скачивания" test -s "$FAKE/curl.argv"
-eq "dist, старый pin — тег дописан" "TELEPORT_VERSION=18.10.0|TELEPORT_SHA256=$SET_SHA|TELEPORT_TAG=$TAG|" "$(tr '\n' '|' < "$S/installed-pin")"
+eq "dist, старый pin — тег дописан" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$SET_SHA|TELEPORT_TAG=$TAG|" "$(tr '\n' '|' < "$S/installed-pin")"
 eq "dist — паузы перед докачкой" "5|10" "$(paste -s -d '|' "$FAKE/sleep.argv")"
 # proxy= of the agent config — explicitly to curl.
 setup
-make_set 18.10.0 stvor.5
+make_set 18.11.1 stvor.5
 agent_files http://proxy.lan:3128
 ht_hook install TELEPORT_SHA256="$SET_SHA" TELEPORT_DIST="$DIST" TELEPORT_TAG="$TAG" HTTPS_PROXY=http://env-proxy:3128
 eq "dist, proxy= — 0" 0 "$?"
@@ -462,7 +462,7 @@ check_not "dist, proxy= — прокси окружения curl не видит
 # The user and password of the proxy — on the stdin of curl in its config (-K -), never
 # in the argv nor in a file under /opt/teleport; a quote and a backslash are escaped.
 setup
-make_set 18.10.0 stvor.5
+make_set 18.11.1 stvor.5
 PX='http://us"er:pa\ss@proxy.lan:3128'
 agent_files "$PX"
 printf '%s' 'pa\ss' > "$FAKE/needle"
@@ -478,7 +478,7 @@ eq "dist, прокси с паролем — во время curl пароль �
 # deleted file in its free blocks), nor the argv of curl.
 TOK=AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_abcde
 setup
-make_set 18.10.0 stvor.5
+make_set 18.11.1 stvor.5
 agent_files; mkdir -p "$ROOT/var/run/stvor-agent"
 printf '%s\n' "$TOK" > "$ROOT/var/run/stvor-agent/access-token"
 printf '%s' "$TOK" > "$FAKE/needle"
@@ -494,7 +494,7 @@ check_not "dist, токен агента — токена нет в argv" grep -
 check_not "dist, токен агента — токена нет в журнале" grep -qF -- "$TOK" "$ROOT/out"
 # No agent at all (installed without a binding ticket) — the system roots, https only.
 setup
-make_set 18.10.0 stvor.5
+make_set 18.11.1 stvor.5
 rm -r -f "$ROOT/etc/stvor-agent"
 ht_hook install TELEPORT_SHA256="$SET_SHA" TELEPORT_DIST="$DIST" TELEPORT_TAG="$TAG"; eq "dist без агента — 0" 0 "$?"
 dl="$(grep -- ' -o ' "$FAKE/curl.argv")"
@@ -507,7 +507,7 @@ check "dist без агента — набор на месте" grep -qx '# buil
 refuse(){
     local what="$1" text="$2"; shift 2
     setup
-    make_set 18.10.0
+    make_set 18.11.1
     ht_hook install TELEPORT_SHA256="$SET_SHA" "$@"; eq "$what — 1" 1 "$?"
     check "$what — причина" grep -qF -- "$text" "$ROOT/out"
     check_not "$what — без скачивания" test -s "$FAKE/curl.argv"
@@ -516,9 +516,9 @@ refuse "DIST без TAG" "задаются вместе" TELEPORT_DIST="$DIST"
 refuse "TAG без DIST и TARBALL" "только с TELEPORT_DIST или TELEPORT_TARBALL" TELEPORT_TAG="$TAG"
 refuse "MIRROR и TAG" "только с TELEPORT_DIST или TELEPORT_TARBALL" TELEPORT_TAG="$TAG" TELEPORT_MIRROR=https://stvor.example.org/dist/teleport
 refuse "DIST и TARBALL" "взаимоисключим" TELEPORT_DIST="$DIST" TELEPORT_TAG="$TAG" TELEPORT_TARBALL="$HT_TMP/local-set.tar.gz"
-refuse "TARBALL и тег другой версии" "TELEPORT_VERSION=18.10.0" TELEPORT_TAG=v18.11.0-stvor.1 TELEPORT_TARBALL="$HT_TMP/local-set.tar.gz"
+refuse "TARBALL и тег другой версии" "TELEPORT_VERSION=18.11.1" TELEPORT_TAG=v18.11.0-stvor.1 TELEPORT_TARBALL="$HT_TMP/local-set.tar.gz"
 setup
-make_set 18.10.0 stvor.5
+make_set 18.11.1 stvor.5
 cp "$FAKE/set" "$HT_TMP/local-set.tar.gz"
 ht_hook install TELEPORT_TARBALL="$HT_TMP/local-set.tar.gz" TELEPORT_TAG="$TAG"; eq "TARBALL и TAG без суммы — 1" 1 "$?"
 check "TARBALL и TAG без суммы — причина" grep -q 'TELEPORT_SHA256' "$ROOT/out"
@@ -526,25 +526,25 @@ check_not "TARBALL и TAG без суммы — бинаря нет" test -e "$R
 
 echo "== install: локальный TELEPORT_TARBALL + TELEPORT_TAG (тег — только происхождение) =="
 setup
-make_set 18.10.0 stvor.5
+make_set 18.11.1 stvor.5
 cp "$FAKE/set" "$HT_TMP/local-set.tar.gz"
 ht_hook install TELEPORT_SHA256="$SET_SHA" TELEPORT_TARBALL="$HT_TMP/local-set.tar.gz" TELEPORT_TAG="$TAG"
 eq "tarball+tag — 0" 0 "$?"
 check "tarball+tag — без сети" test ! -s "$FAKE/curl.argv"
 check "tarball+tag — набор сборки форка" grep -qx '# build stvor.5' "$ROOT/opt/teleport/bin/teleport"
-eq "tarball+tag — pin: сумма и тег сборки" "TELEPORT_VERSION=18.10.0|TELEPORT_SHA256=$SET_SHA|TELEPORT_TAG=$TAG|" "$(tr '\n' '|' < "$S/installed-pin")"
+eq "tarball+tag — pin: сумма и тег сборки" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$SET_SHA|TELEPORT_TAG=$TAG|" "$(tr '\n' '|' < "$S/installed-pin")"
 # The same set under a new tag: the pin is rewritten, the set stays (no unpack).
 rm -f "$HT_TMP/local-set.tar.gz"
 before="$(stat -c %Y.%i "$ROOT/opt/teleport/bin/teleport")"
-ht_hook install TELEPORT_SHA256="$SET_SHA" TELEPORT_TARBALL="$HT_TMP/local-set.tar.gz" TELEPORT_TAG=v18.10.0-stvor.6
+ht_hook install TELEPORT_SHA256="$SET_SHA" TELEPORT_TARBALL="$HT_TMP/local-set.tar.gz" TELEPORT_TAG=v18.11.1-stvor.6
 eq "tarball+новый тег — 0" 0 "$?"
 eq "tarball+новый тег — набор не переставлен" "$before" "$(stat -c %Y.%i "$ROOT/opt/teleport/bin/teleport")"
-eq "tarball+новый тег — pin переписан" "TELEPORT_VERSION=18.10.0|TELEPORT_SHA256=$SET_SHA|TELEPORT_TAG=v18.10.0-stvor.6|" "$(tr '\n' '|' < "$S/installed-pin")"
+eq "tarball+новый тег — pin переписан" "TELEPORT_VERSION=18.11.1|TELEPORT_SHA256=$SET_SHA|TELEPORT_TAG=v18.11.1-stvor.6|" "$(tr '\n' '|' < "$S/installed-pin")"
 refuse "DIST и MIRROR" "взаимоисключим" TELEPORT_DIST="$DIST" TELEPORT_TAG="$TAG" TELEPORT_MIRROR=https://stvor.example.org/dist/teleport
 refuse "DIST по http" "ожидали https" TELEPORT_DIST=http://stvor.example.org/dist TELEPORT_TAG="$TAG"
-refuse "тег другой версии" "TELEPORT_VERSION=18.10.0" TELEPORT_DIST="$DIST" TELEPORT_TAG=v18.11.0-stvor.1
+refuse "тег другой версии" "TELEPORT_VERSION=18.11.1" TELEPORT_DIST="$DIST" TELEPORT_TAG=v18.11.0-stvor.1
 setup
-make_set 18.10.0
+make_set 18.11.1
 agent_files
 echo 9 > "$FAKE/cuts"
 ht_hook install TELEPORT_SHA256="$SET_SHA" TELEPORT_DIST="$DIST" TELEPORT_TAG="$TAG"; eq "попытки кончились — 1" 1 "$?"
@@ -558,7 +558,7 @@ check "Teleport без маркера — «не от cream»" grep -q 'Teleport
 eq "чужой бинарь не тронут" "Teleport v17.0.0" "$("$ROOT/opt/teleport/bin/teleport")"
 setup
 mkdir -p "$D"; echo 1111 > "$D/host_uuid"; : > "$ROOT/opt/teleport/.cream-owned"
-make_set 18.10.0
+make_set 18.11.1
 HT_PHASE=build ht_hook install TELEPORT_SHA256="$SET_SHA" TELEPORT_MIRROR=https://m.example.org; eq "сборка с регистрацией — 1" 1 "$?"
 # After sysupgrade: keep.d kept data and the marker — install takes them as its own.
 setup

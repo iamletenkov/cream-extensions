@@ -8,7 +8,7 @@ argument-hint: <имя> [--stage system|early|cloud-user|graphical] [--live yes|
 Формат — cream/v1: [docs/guides/write-extension.md](../../../docs/guides/write-extension.md), README — по [шаблону](../../../docs/reference/extension-readme.md); формат — документация cream (`docs/guides/write-extension.md`, `docs/reference/manifest.md`). Пути — `/opt/cream/ext/<имя>`, `/etc/cream/<имя>`, `/var/lib/cream/ext/<имя>`; имён `bisquite-*` и `lib/` в новом расширении нет (гейт `tools/check-names.sh`).
 
 1. Классифицируй: новое расширение — минимум bounded; новая библиотека (`kind: library`) или способность — архитектурная (спека).
-2. Каркас: `tools/new-extension.sh <имя> [ключи]` (`--help` — справка). Копировать соседний каталог нельзя: вместе с ним копируются чужие способности и пути. Стадия `cloud-user` даёт `cream: ">=1.1.1"`, `early`/`graphical` — `">=1.1.0"`.
+2. Каркас: `tools/new-extension.sh <имя> [ключи]` (`--help` — справка). Копировать соседний каталог нельзя: вместе с ним копируются чужие способности и пути. Каркас несёт `cream: ">=1.6.0"` для любой стадии (минимумы стадий проверяет `tools/lint-hooks.sh`).
 3. Тест первым: `tests/test-<имя>.sh` каркаса (обвязка `tools/hooktest.sh`) дополняется проверками поведения до правки хука; `tools/check.sh` находит его сам.
 4. Хуки: `install` идемпотентный, ключи — из окружения (`config.keys`), секреты — из `$CREAM_SECRETS_FILE`, не через argv; `remove` обязателен при `live: yes` (Р9); `configure` без устройства — предупреждение и код 0 (Р11); `systemctl` в `apply`/`configure` — только `--no-block`. Скачанное — по пину версии и sha256.
 5. `extension.yaml`: `provides`/`requires` выводятся из кода; общий код — библиотека в `depends`, путь `${CREAM_ROOT:-}/opt/cream/ext/<lib>/…`.

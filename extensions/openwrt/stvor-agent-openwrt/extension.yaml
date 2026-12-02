@@ -7,9 +7,9 @@
 #
 # install   — tar.gz → sha256 → /usr/bin/stvor-agent, /etc/init.d/stvor-agent{,-telemetry}
 #             (enabled; they start only with their token), /etc/init.d/stvor-agent-apply
-#             when the release has it (agent >= 4.4.0; never enabled here — the
+#             when the release has it (agent 5.14.0 of the catalog does; never enabled here — the
 #             agent enables it for an attempt of the applier), /etc/init.d/stvor-agent-connect
-#             when the release has it (agent >= 5.6.0; never enabled here — `stvor-agent
+#             when the release has it (agent 5.14.0 of the catalog does; never enabled here — `stvor-agent
 #             connect` enables it, an rc.d link already there stays), the user and group
 #             stvor-telemetry (user_add/group_add_next of /lib/functions.sh), the
 #             state /opt/stvor-agent (0750 root:stvor-telemetry); on a live machine —
@@ -27,7 +27,8 @@
 #             machine-id, state, tokens, domain, last-good.json — Р4 revised 2026-10-23).
 schema: cream/v1
 name: stvor-agent-openwrt
-version: 1.7.10
+version: 1.7.11
+# 1.7.11: поведение то же; комментарии о версиях приведены к каталогу 5.34.0 (агент 5.14.0).
 # 1.7.10: пин tar.gz stvor-agent 5.14.0.
 # 1.7.9: пин tar.gz stvor-agent 5.13.0.
 # 1.7.8: пин tar.gz stvor-agent 5.12.2.

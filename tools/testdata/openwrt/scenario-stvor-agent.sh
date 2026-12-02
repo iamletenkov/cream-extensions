@@ -37,7 +37,7 @@ mkdir -p /opt/catalog
 cp -r /catalog/cream-catalog.yaml /catalog/extensions /opt/catalog/
 cream source add core --path /opt/catalog --sync
 mkdir -p /opt/set/teleport/lib
-printf '#!/bin/sh\necho "Teleport v18.10.0 git:fake go1.25"\n' >/opt/set/teleport/teleport
+printf '#!/bin/sh\necho "Teleport v18.11.1 git:fake go1.25"\n' >/opt/set/teleport/teleport
 printf '#!/bin/sh\necho fdpass\n' >/opt/set/teleport/fdpass-teleport
 echo glibc >/opt/set/teleport/lib/libc.so.6
 chmod 0755 /opt/set/teleport/teleport /opt/set/teleport/fdpass-teleport

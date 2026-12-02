@@ -69,7 +69,7 @@ Stvor из того же тарбола `linux-<arch>` (рулинг Р7); на 
 <!-- catalog:params -->
 | Ключ | Тип | Умолчание | Что задаёт |
 |---|---|---|---|
-| `TELEPORT_VERSION` | строка `^[0-9]+\.[0-9]+\.[0-9]+$` | `18.10.0` | версия Teleport; не новее кластера, для bound_keypair — не ниже 18.8.0 *(только при установке)* |
+| `TELEPORT_VERSION` | строка `^[0-9]+\.[0-9]+\.[0-9]+$` | `18.11.1` | версия Teleport; не новее кластера, для bound_keypair — не ниже 18.8.0 *(только при установке)* |
 | `TELEPORT_SHA256` | строка `^[0-9a-f]{64}$` | пусто | sha256 набора openwrt-<arch> архитектуры машины; обязателен (на cdn.teleport.dev набора нет) *(только при установке)* |
 | `TELEPORT_MIRROR` | строка `^https?://[A-Za-z0-9.:/-]+$` | пусто | база зеркала <base>/binaries/teleport/<ver>/teleport-v<ver>-openwrt-<arch>-bin.tar.gz (стенд Stvor) *(только при установке)* |
 | `TELEPORT_TARBALL` | `path` | пусто | локальный набор openwrt-<arch> (офлайн, нужен TELEPORT_SHA256); взаимоисключим с TELEPORT_MIRROR и TELEPORT_DIST *(только при установке)* |
@@ -149,7 +149,7 @@ Stvor из того же тарбола `linux-<arch>` (рулинг Р7); на 
 ([cream на OpenWrt](https://github.com/iamletenkov/cream/blob/main/docs/guides/openwrt.md)):
 
 ```sh
-cream install teleport-openwrt TELEPORT_VERSION=18.10.0 \
+cream install teleport-openwrt TELEPORT_VERSION=18.11.1 \
   TELEPORT_MIRROR=https://stvor.example.org/dist/teleport TELEPORT_SHA256=<sha256 набора>
 printf '%s' '<секрет>' | cream run teleport-openwrt join TELEPORT_PROXY=teleport.example.org \
   TELEPORT_JOIN_METHOD=bound_keypair TELEPORT_TOKEN=<имя токена> TELEPORT_REGISTRATION_SECRET=- TELEPORT_ENV=dev
