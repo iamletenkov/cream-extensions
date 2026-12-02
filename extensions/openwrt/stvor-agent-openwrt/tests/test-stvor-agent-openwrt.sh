@@ -289,7 +289,7 @@ for h in install upgrade; do
     : > "$FAKE/calls"
     ht_hook "$h"; eq "$h, стоит 4.1.0, источника нет — 0" 0 "$?"
     check_not "$h, стоит 4.1.0, источника нет — без сети" ht_called '^curl '
-    check "$h, стоит 4.1.0, источника нет — строка" grep -qF 'только для первой установки' "$ROOT/out"
+    check "$h, стоит 4.1.0, источника нет — строка" grep -qF 'версия и источник не заданы' "$ROOT/out"
     check "$h, стоит 4.1.0, источника нет — бинарь прежний" grep -q 'stvor-agent 4.1.0' "$ROOT/usr/bin/stvor-agent"
     eq "$h, стоит 4.1.0, источника нет — пин tar.gz прежний" \
         "STVOR_AGENT_VERSION=4.1.0|STVOR_AGENT_SHA256=$TGZ_SHA|" "$(apin)"
@@ -336,9 +336,6 @@ setup
 ht_hook install STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$TGZ_SHA" STVOR_AGENT_DIST="$DIST" STVOR_AGENT_MIRROR="$MIRROR"
 check "раздача и зеркало — отказ" test "$?" -ne 0
 check "раздача и зеркало — причина" grep -q 'взаимоисключ' "$ROOT/out"
-ht_hook install STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$TGZ_SHA" STVOR_AGENT_DIST="$DIST" STVOR_AGENT_TARBALL=/x.tar.gz
-check "раздача и файл — отказ" test "$?" -ne 0
-check "раздача и файл — причина" grep -q 'взаимоисключ' "$ROOT/out"
 for bad in http://stvor.example.org/dist 'https://stvor.example.org/dist?x=1' 'https://u@stvor.example.org/dist'; do
     ht_hook install STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$TGZ_SHA" STVOR_AGENT_DIST="$bad"
     check "раздача $bad — отказ" test "$?" -ne 0
@@ -346,6 +343,39 @@ for bad in http://stvor.example.org/dist 'https://stvor.example.org/dist?x=1' 'h
 done
 check_not "раздача, отказы — сети не было" ht_called '^curl '
 check "раздача, отказы — ничего не поставлено" nothing_installed
+
+echo "== файл главнее раздачи и зеркала: ключи установки из домена cream рядом с tar.gz назначения =="
+# Применитель агента передаёт пару, STVOR_AGENT_TARBALL и пустой STVOR_AGENT_MIRROR, а
+# STVOR_AGENT_DIST сборки образа cream отдаёт из домена. Меняется источник, не доверие к
+# файлу: сумма пары сверяется как всегда.
+NEWSUM=""
+for h in install upgrade; do
+    for other in DIST MIRROR; do
+        setup; installed; eq "$h, $other: 4.1.0 поставлен" 0 "$?"
+        old="$TGZ_SHA"; make_tgz 4.2.0; NEWSUM="$TGZ_SHA"; cp "$FAKE/tgz" "$ROOT/agent.tar.gz"
+        src="$DIST"; [[ "$other" == MIRROR ]] && src="$MIRROR"
+        printf '%s\n' "$KEY" > "$HT_TMP/dist.key"; : > "$FAKE/calls"
+        # Файл не тот — отказ; раздача не выручает, агент и записи прежние.
+        ht_hook "$h" STVOR_AGENT_VERSION=4.2.0 STVOR_AGENT_SHA256="$(printf 'd%.0s' {1..64})" \
+            STVOR_AGENT_TARBALL="$ROOT/agent.tar.gz" "STVOR_AGENT_$other=$src"
+        check "$h, файл и $other, чужая сумма — отказ" test "$?" -ne 0
+        check "$h, файл и $other, чужая сумма — причина" grep -q 'sha256 tar.gz не совпал' "$ROOT/out"
+        check "$h, файл и $other, чужая сумма — бинарь прежний" grep -q 'stvor-agent 4.1.0' "$ROOT/usr/bin/stvor-agent"
+        eq "$h, файл и $other, чужая сумма — пин прежний" "STVOR_AGENT_VERSION=4.1.0|STVOR_AGENT_SHA256=$old|" "$(apin)"
+        ht_hook "$h" STVOR_AGENT_VERSION=4.2.0 STVOR_AGENT_SHA256="$NEWSUM" \
+            STVOR_AGENT_TARBALL=/nope/agent.tar.gz "STVOR_AGENT_$other=$src"
+        check "$h, файла нет, $other задан — отказ" test "$?" -ne 0
+        check "$h, файла нет, $other задан — причина" grep -qF '/nope/agent.tar.gz: файла нет' "$ROOT/out"
+        eq "$h, файла нет, $other задан — пин прежний" "STVOR_AGENT_VERSION=4.1.0|STVOR_AGENT_SHA256=$old|" "$(apin)"
+        ht_hook "$h" STVOR_AGENT_VERSION=4.2.0 STVOR_AGENT_SHA256="$NEWSUM" \
+            STVOR_AGENT_TARBALL="$ROOT/agent.tar.gz" "STVOR_AGENT_$other=$src" STVOR_AGENT_AUTH_FILE="$HT_TMP/dist.key"
+        eq "$h, файл и $other — 0" 0 "$?"
+        check "$h, файл и $other — строка в журнале" grep -qF "STVOR_AGENT_$other не используется: задан STVOR_AGENT_TARBALL" "$ROOT/out"
+        check_not "$h, файл и $other — без сети" ht_called '^curl '
+        check "$h, файл и $other — бинарь из файла" grep -q 'stvor-agent 4.2.0' "$ROOT/usr/bin/stvor-agent"
+        eq "$h, файл и $other — пин файла" "STVOR_AGENT_VERSION=4.2.0|STVOR_AGENT_SHA256=$NEWSUM|" "$(apin)"
+    done
+done
 
 echo "== пин каталога: пустой — отказ до сети, полный — по архитектуре =="
 setup
@@ -364,8 +394,6 @@ setup
 ht_hook install STVOR_AGENT_VERSION=4.1.0; check "версия без суммы — отказ" test "$?" -ne 0
 ht_hook install STVOR_AGENT_SHA256="$TGZ_SHA"; check "сумма без версии — отказ" test "$?" -ne 0
 ht_hook install STVOR_AGENT_VERSION=4.1 STVOR_AGENT_SHA256="$TGZ_SHA"; check "версия не X.Y.Z — отказ" test "$?" -ne 0
-ht_hook install STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$TGZ_SHA" STVOR_AGENT_MIRROR="$MIRROR" \
-    STVOR_AGENT_TARBALL=/x.tar.gz; check "зеркало и файл — отказ" test "$?" -ne 0
 ht_hook install STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$TGZ_SHA" STVOR_AGENT_MIRROR='ftp://x'
 check "зеркало не http(s) — отказ" test "$?" -ne 0
 ht_hook install STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$TGZ_SHA" STVOR_AGENT_TARBALL=rel.tar.gz
@@ -417,22 +445,38 @@ installed; check "сеть упала — отказ" test "$?" -ne 0
 check "ничего не поставлено" nothing_installed
 check "рабочий каталог убран" test -z "$(ls -A "$ROOT/tmp")"
 
-echo "== обновление: сумма не совпала или сеть упала — пин не новый (снят до скачивания) =="
-# Пин снимается до скачивания: прерванная замена не выглядит завершённой, restore.sh
-# Stvor тогда берёт значения рецепта.
+echo "== обновление: сумма не совпала или файл не взять — агент, запись и пин прежние =="
+# Пин и запись снимаются перед заменой файлов, а не до скачивания: не скачалось (нет ключа
+# раздачи — 401, нет сети) или сумма чужая — стоит прежний агент, и пин говорит о нём.
 setup
 installed; eq "4.1.0 — 0" 0 "$?"
+sha41="$TGZ_SHA"
 make_tgz 4.2.0
 ht_hook install STVOR_AGENT_VERSION=4.2.0 STVOR_AGENT_SHA256="$(printf 'd%.0s' {1..64})" STVOR_AGENT_MIRROR="$MIRROR"
 check "чужая сумма — отказ" test "$?" -ne 0
 check_not "чужая сумма — в пине нет 4.2.0" grep -qs '4.2.0' "$S/installed-pin"
 check_not "чужая сумма — в пине нет чужой суммы" grep -qs 'ddddddddd' "$S/installed-pin"
-check "чужая сумма — пин снят" test ! -e "$S/installed-pin"
+eq "чужая сумма — пин прежний" "STVOR_AGENT_VERSION=4.1.0|STVOR_AGENT_SHA256=$sha41|" "$(apin)"
+eq "чужая сумма — запись прежняя" "4.1.0 $sha41" "$(cat "$S/installed")"
 check "чужая сумма — прежний бинарь на месте" test -x "$ROOT/usr/bin/stvor-agent"
 : > "$FAKE/curl-fails"
 ht_hook install STVOR_AGENT_VERSION=4.2.0 STVOR_AGENT_SHA256="$TGZ_SHA" STVOR_AGENT_MIRROR="$MIRROR"
 check "сеть упала — отказ" test "$?" -ne 0
-check "сеть упала — пин снят" test ! -e "$S/installed-pin"
+eq "сеть упала — пин прежний" "STVOR_AGENT_VERSION=4.1.0|STVOR_AGENT_SHA256=$sha41|" "$(apin)"
+eq "сеть упала — запись прежняя" "4.1.0 $sha41" "$(cat "$S/installed")"
+# Раздача из домена без версии и ключа (файл секрета сборки — только в сборке), пин
+# каталога поднят: upgrade отказывает на скачивании, прежний агент и его пин целы.
+pin 4.2.0 "$TGZ_SHA" "$(printf 'b%.0s' {1..64})"
+ht_hook upgrade STVOR_AGENT_DIST="$DIST" STVOR_AGENT_AUTH_FILE=/run/secrets/none
+check "раздача без ключа, пин поднят — отказ" test "$?" -ne 0
+check "раздача без ключа, пин поднят — причина" grep -qF 'не скачался' "$ROOT/out"
+eq "раздача без ключа, пин поднят — пин прежний" "STVOR_AGENT_VERSION=4.1.0|STVOR_AGENT_SHA256=$sha41|" "$(apin)"
+check "раздача без ключа, пин поднят — бинарь прежний" grep -q 'stvor-agent 4.1.0' "$ROOT/usr/bin/stvor-agent"
+# Прежняя пара — без сети: запись говорит правду.
+: > "$FAKE/calls"
+ht_hook install STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$sha41" STVOR_AGENT_MIRROR="$MIRROR"
+eq "после отказа прежняя пара — 0" 0 "$?"
+check_not "после отказа прежняя пара — без сети" ht_called '^curl '
 rm -f "$FAKE/curl-fails"
 ht_hook install STVOR_AGENT_VERSION=4.2.0 STVOR_AGENT_SHA256="$TGZ_SHA" STVOR_AGENT_MIRROR="$MIRROR"
 eq "4.2.0 — 0" 0 "$?"

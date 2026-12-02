@@ -31,6 +31,10 @@ version: 1.8.0
 # 1.8.0: запасного источника — релиза GitHub — больше нет (как debian/stvor-agent 4.8.0): без
 #        STVOR_AGENT_TARBALL, STVOR_AGENT_DIST и STVOR_AGENT_MIRROR — отказ до сети и до снятия
 #        пина. Агент стоит, а версия и источник не заданы — остаётся прежняя пара, без сети.
+#        STVOR_AGENT_TARBALL главнее STVOR_AGENT_DIST/MIRROR из домена cream (как .deb у
+#        debian/stvor-agent) — строка в журнале, не отказ; сумма сверяется как прежде.
+#        installed-pin снимается перед заменой файлов, а не до скачивания: не скачалось или
+#        чужая сумма — прежний агент с прежним пином.
 # 1.7.11: поведение то же; комментарии о версиях приведены к каталогу 5.34.0 (агент 5.14.0).
 # 1.7.10: пин tar.gz stvor-agent 5.14.0.
 # 1.7.9: пин tar.gz stvor-agent 5.13.0.
@@ -132,13 +136,13 @@ config:
       default: ""
       empty: true
       scope: install
-      description: "раздача портала Stvor https://<домен>/dist: файл <DIST>/stvor-agent/v<версия>/stvor-agent_<версия>_linux_<arch>.tar.gz, версия — пары или пина; взаимоисключим с STVOR_AGENT_MIRROR и STVOR_AGENT_TARBALL"
+      description: "раздача портала Stvor https://<домен>/dist: файл <DIST>/stvor-agent/v<версия>/stvor-agent_<версия>_linux_<arch>.tar.gz, версия — пары или пина; взаимоисключим с STVOR_AGENT_MIRROR; при STVOR_AGENT_TARBALL не используется"
     STVOR_AGENT_TARBALL:
       type: path
       default: ""
       empty: true
       scope: install
-      description: "локальный tar.gz (офлайн, абсолютный путь); взаимоисключим с STVOR_AGENT_DIST и STVOR_AGENT_MIRROR"
+      description: "локальный tar.gz (офлайн, абсолютный путь); главнее STVOR_AGENT_DIST и STVOR_AGENT_MIRROR (они тогда не используются)"
     STVOR_AGENT_AUTH_FILE:
       type: path
       default: ""
