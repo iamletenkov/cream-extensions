@@ -1,5 +1,20 @@
 # Changelog
 
+## [5.35.0](https://github.com/iamletenkov/cream-extensions/compare/v5.34.0...v5.35.0) (2026-12-02)
+
+
+### Добавлено
+
+* **stvor-agent-openwrt:** tar.gz назначения главнее раздачи, пин цел при отказе скачивания ([0bfdd80](https://github.com/iamletenkov/cream-extensions/commit/0bfdd80f4474f32dab30ea23f65036d54a9e7e14))
+* **stvor-agent:** источник агента только со Створа, запасного GitHub нет ([2e6db34](https://github.com/iamletenkov/cream-extensions/commit/2e6db34c56dc44c55ade8fc1702855c5aa085cae))
+* **stvor-agent:** источник агента только со Створа, запасного GitHub нет ([b5fc7d1](https://github.com/iamletenkov/cream-extensions/commit/b5fc7d1982637ae840bf1f3f78b33ccc7509085c))
+
+
+### Исправлено
+
+* **floors:** умолчание Teleport 18.11.1 и шаблон с cream &gt;=1.6.0 ([02f1b68](https://github.com/iamletenkov/cream-extensions/commit/02f1b6895aae1efc883e36e25b6333b71a1b1d7b))
+* **floors:** умолчание Teleport 18.11.1 и шаблон с cream &gt;=1.6.0 ([30ae25f](https://github.com/iamletenkov/cream-extensions/commit/30ae25f99d3196b90341b755e6e001699ca20111))
+
 ## [5.34.0](https://github.com/iamletenkov/cream-extensions/compare/v5.33.0...v5.34.0) (2026-12-02)
 
 
