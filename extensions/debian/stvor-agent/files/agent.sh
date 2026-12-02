@@ -8,7 +8,8 @@
 # Keys of the domain (cream passes them as environment, spec cream §6.3):
 #   STVOR_AGENT_VERSION + STVOR_AGENT_SHA256  explicit version and sha256 of
 #       the .deb of this machine's architecture; both or neither — neither
-#       means the catalog pin files/pin.env
+#       means the catalog pin files/pin.env, at the first install only (the
+#       package in place and no version named — nothing to do, see sa_hook_install)
 #   STVOR_AGENT_DIST    the distribution of the Stvor portal, https://<host>/dist:
 #       the file is <DIST>/stvor-agent/v<version>/<deb name>, the version of the
 #       pair or of the catalog pin — a raise of the pin needs no new address
@@ -204,12 +205,25 @@ sa_fetch(){
 # hooks/install, hooks/upgrade: .deb → sha256 → dpkg -i. The package's own
 # postinst enables the unit and restarts the service if the agent is enabled;
 # in a build (no systemd) it only links the unit.
+#
+# The catalog pin is for the first install only (Stvor ruling Р14): once the
+# package is in place its version is the portal's assignment, which the agent
+# passes as the explicit pair with a local .deb. So with the package in place and
+# no version named — no STVOR_AGENT_VERSION/STVOR_AGENT_SHA256 and no
+# STVOR_AGENT_DEB — a repeated install and an upgrade of the extension touch
+# nothing: no pin read, no download, no dpkg, no restart. A source alone
+# (STVOR_AGENT_DIST, STVOR_AGENT_MIRROR — an image keeps the ones of its build in
+# the cream domain, its key file gone) names no version and changes nothing.
 sa_hook_install(){
     local arch work deb have
+    have="$(sa_installed_version)"
+    if [[ -n "$have" && -z "${STVOR_AGENT_VERSION:-}${STVOR_AGENT_SHA256:-}${STVOR_AGENT_DEB:-}" ]]; then
+        sa_log "stvor-agent $have уже установлен, версия не задана — пакет не трогаю: пин каталога — только для первой установки, дальше версию задаёт назначение портала (STVOR_AGENT_VERSION, STVOR_AGENT_SHA256, STVOR_AGENT_DEB)"
+        return 0
+    fi
     arch="$(sa_arch)" || exit 1
     sa_select "$arch"
     sa_check_source
-    have="$(sa_installed_version)"
     if [[ "$have" == "$SA_VERSION" ]]; then
         sa_log "stvor-agent $SA_VERSION уже установлен"
         return 0

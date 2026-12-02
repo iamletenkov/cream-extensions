@@ -502,12 +502,63 @@ out="$(hook install 2>&1)"; rc=$?
 eq "та же версия уже стоит — код 0" 0 "$rc"
 eq "та же версия уже стоит — ни сети, ни dpkg" "" "$(calls)"
 check "та же версия уже стоит — строка" grep -q 'уже установлен' <<< "$out"
-new_root; echo 3.1.0 > "$FAKE/installed"
-hook install >/dev/null 2>&1; rc=$?
-eq "старая версия — ставится пин" "dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$(installed)"
 new_root
 PHASE=build hook install >/dev/null 2>&1; rc=$?
 eq "фаза build — пакет ставится" "0 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$rc $(installed)"
+
+echo "== пин каталога — только для первой установки (Stvor Р14) =="
+# The package is in place and no version is named (neither the pair nor a local
+# .deb): the version is the portal's assignment now, so a repeated install and an
+# upgrade of the extension touch nothing — no download, no dpkg, no restart; the
+# pin neither overtakes nor rolls back the assigned agent.
+for h in install upgrade; do
+    for have in 3.1.0 4.1.0; do
+        new_root; echo "$have" > "$FAKE/installed"; mkdir -p "$ROOT/run/systemd/system"
+        out="$(hook "$h" CREAM_PREV_VERSION=4.0.0 2>&1)"; rc=$?
+        eq "$h, стоит $have, версии нет — код 0" 0 "$rc"
+        eq "$h, стоит $have, версии нет — ни сети, ни dpkg, ни служб" "" "$(calls)"
+        check "$h, стоит $have, версии нет — строка про первую установку" grep -qF 'только для первой установки' <<< "$out"
+    done
+done
+# The source alone names no version (an image keeps STVOR_AGENT_DIST and the key
+# file of its build in the cream domain): still nothing, and the key file of the
+# build, gone on the machine, is not even looked at.
+new_root; echo 3.1.0 > "$FAKE/installed"
+out="$(hook upgrade STVOR_AGENT_DIST="$DIST" STVOR_AGENT_AUTH_FILE=/run/secrets/stvor-dist 2>&1)"; rc=$?
+eq "upgrade, стоит, только раздача из сборки — код 0, ничего" "0 " "$rc $(calls)"
+check_not "upgrade, стоит, только раздача — без предупреждения о ключе" grep -qF 'STVOR_AGENT_AUTH_FILE' <<< "$out"
+new_root; echo 3.1.0 > "$FAKE/installed"
+hook install STVOR_AGENT_MIRROR="$MIRROR" >/dev/null 2>&1; rc=$?
+eq "install, стоит, только зеркало — код 0, ничего" "0 " "$rc $(calls)"
+# The pin is not read when the package is in place.
+new_root; echo 3.1.0 > "$FAKE/installed"; rm "$ROOT/ext/files/pin.env"
+hook upgrade >/dev/null 2>&1; rc=$?
+eq "upgrade, стоит, пина нет — код 0, ничего" "0 " "$rc $(calls)"
+# A half pair is still a refusal, the package in place or not.
+new_root; echo 3.1.0 > "$FAKE/installed"
+check_not "стоит, неполная пара — отказ" hook upgrade STVOR_AGENT_VERSION=4.0.1 2>/dev/null
+eq "стоит, неполная пара — ничего не сделано" "" "$(calls)"
+# The assignment of the portal (the agent: the pair and the local .deb) works as before.
+new_root; echo 3.1.0 > "$FAKE/installed"
+printf 'fake stvor-agent 4.1.0\n' > "$TMP/assigned.deb"
+S410="$(sha256sum < "$TMP/assigned.deb" | cut -d' ' -f1)"
+hook install STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$S410" STVOR_AGENT_DEB="$TMP/assigned.deb" >/dev/null 2>&1; rc=$?
+eq "назначение (пара и .deb) при стоящем пакете — ставится" "0 dpkg -i stvor-agent_4.1.0_amd64.deb $S410" "$rc $(calls)"
+new_root; echo 4.1.0 > "$FAKE/installed"; cp "$FAKE/deb-amd64" "$TMP/pin.deb"
+hook upgrade STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256="$SUM_AMD64" STVOR_AGENT_DEB="$TMP/pin.deb" >/dev/null 2>&1; rc=$?
+eq "назначение ниже стоящего (откат) — ставится" "0 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$rc $(calls)"
+new_root; echo 3.1.0 > "$FAKE/installed"; cp "$FAKE/deb-amd64" "$TMP/pin.deb"
+hook install STVOR_AGENT_DEB="$TMP/pin.deb" >/dev/null 2>&1; rc=$?
+eq "явный .deb без пары при стоящем пакете — ставится (сверка по пину)" "0 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$rc $(calls)"
+new_root; echo 3.1.0 > "$FAKE/installed"
+hook upgrade STVOR_AGENT_DIST="$DIST" STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256="$SUM_AMD64" >/dev/null 2>&1; rc=$?
+eq "явная пара с раздачей при стоящем пакете — качается" "0 curl $DIST/stvor-agent/v4.0.0/stvor-agent_4.0.0_amd64.deb
+dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$rc $(calls)"
+# The first install — the pin, by either hook (a failed first install is retried by upgrade).
+new_root
+hook upgrade >/dev/null 2>&1; rc=$?
+eq "первая установка хуком upgrade — пин" "0 curl $GH/v4.0.0/stvor-agent_4.0.0_amd64.deb
+dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$rc $(calls)"
 
 echo "== install: метку применяет teleport, обёртка его не дёргает =="
 # cream lays the drop-in before the install hook (spec cream §6.5); since
@@ -522,15 +573,16 @@ eq "live, systemd — только curl и dpkg, без teleport-apps.service" \
     "curl $GH/v4.0.0/stvor-agent_4.0.0_amd64.deb
 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$(calls)"
 new_root; mkdir -p "$ROOT/run/systemd/system"; echo 3.1.0 > "$FAKE/installed"
-hook upgrade CREAM_PREV_VERSION=3.1.0 >/dev/null 2>&1; rc=$?
-eq "upgrade, systemd — teleport-apps.service не трогается" "0 " "$rc $(grep '^systemctl' "$FAKE/calls")"
+hook upgrade CREAM_PREV_VERSION=3.1.0 STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256="$SUM_AMD64" >/dev/null 2>&1; rc=$?
+eq "upgrade, systemd — teleport-apps.service не трогается" "0 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64 " \
+    "$rc $(installed) $(grep '^systemctl' "$FAKE/calls")"
 check_not "в коде обёртки нет запуска teleport-apps.service" grep -qE "systemctl[^#]*teleport-apps" "$EXT/files/agent.sh" "$EXT"/hooks/*
 
 echo "== upgrade =="
 new_root; echo 3.1.0 > "$FAKE/installed"
-hook upgrade CREAM_PREV_VERSION=3.1.0 >/dev/null 2>&1; rc=$?
-eq "upgrade — код 0" 0 "$rc"
-eq "upgrade — новый пакет тем же путём" "curl $GH/v4.0.0/stvor-agent_4.0.0_amd64.deb
+hook upgrade CREAM_PREV_VERSION=3.1.0 STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256="$SUM_AMD64" >/dev/null 2>&1; rc=$?
+eq "upgrade с явной парой — код 0" 0 "$rc"
+eq "upgrade с явной парой — новый пакет тем же путём" "curl $GH/v4.0.0/stvor-agent_4.0.0_amd64.deb
 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$(calls)"
 new_root; echo 4.0.0 > "$FAKE/installed"
 hook upgrade CREAM_PREV_VERSION=4.0.0 >/dev/null 2>&1; rc=$?
