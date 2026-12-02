@@ -5,7 +5,8 @@
 # file goes away on `cream remove stvor-agent`).
 schema: cream/v1
 name: stvor-agent
-version: 4.7.0
+version: 4.7.1
+# 4.7.1: пин пакета stvor-agent 5.14.0.
 # 4.7.0: пин каталога — только для первой установки (Stvor Р14): пакет стоит, версия не задана
 #        (ни пары STVOR_AGENT_VERSION/SHA256, ни STVOR_AGENT_DEB) — install/upgrade ничего не
 #        качают и не ставят; версию задаёт назначение портала (агент — пара и .deb).
