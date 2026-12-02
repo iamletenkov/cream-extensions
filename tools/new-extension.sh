@@ -28,12 +28,12 @@ usage() {
 Ключи:
   --arch <список>          через запятую: amd64,arm64 (умолчание — оба)
   --stage <стадия>         хук configure на загрузке: system | early | cloud-user | graphical
-                           (без ключа configure нет; early/graphical требуют cream >=1.1.0,
-                           cloud-user — >=1.1.1)
+                           (без ключа configure нет; стадии early/graphical/cloud-user
+                           нужны cream >=1.1.0/1.1.1, скелет несёт >=1.6.0)
   --live <yes|confirm|no>  targets.live (умолчание yes); confirm и no — с live_note
   --cloud-user             configure узнаёт пользователя cloud-init библиотекой cloud-user
                            (depends; без --stage — стадия system; every_boot: true и
-                           cream >=1.2.0 — признак А3 аудита configure)
+                           признак А3 аудита configure)
   --library                kind: library — только файлы, без хуков
   -h, --help               эта справка
 
@@ -103,18 +103,17 @@ fi
 ext_dir="$REPO_ROOT/extensions/debian/$name"
 [[ -e "$ext_dir" ]] && { echo "Уже существует: extensions/debian/$name" >&2; exit 1; }
 
-# Minimal cream of a stage (cream docs/reference/manifest.md; cloud-user: plan ruling R14).
-case "$stage" in
-    early | graphical) cream_min="1.1.0" ;;
-    cloud-user) cream_min="1.1.1" ;;
-    *) cream_min="1.0.0" ;;
-esac
+# Minimal cream of a new manifest: the one the catalog is checked and released with
+# (tools/cream-pin.env). It is above every minimum of a stage (early/graphical 1.1.0,
+# cloud-user 1.1.1, every_boot 1.2.0; cream docs/reference/manifest.md), so the
+# skeleton does not hold a stage back. tools/lint-hooks.sh keeps its own minimums.
+cream_min="1.6.0"
 # configure that waits for the cloud-init user (sign A3 of the configure audit,
 # docs/research/2026-10-21-configure-audit.md) runs every boot: every_boot
-# needs cream >=1.2.0 (cream spec 2026-10-21 §10.9).
+# needs cream >=1.2.0 (cream spec 2026-10-21 §10.9) — covered by cream_min.
 every_boot=""
 if [[ -n "$stage" ]] && (( want_cloud_user )); then
-    every_boot=", every_boot: true"; cream_min="1.2.0"
+    every_boot=", every_boot: true"
 fi
 arch_yaml="[$(printf '%s, ' "${arch_list[@]}" | sed 's/, $//')]"
 # Key prefix: the name in capitals, dashes to underscores (code-server ->

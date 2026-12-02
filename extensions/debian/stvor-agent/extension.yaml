@@ -5,7 +5,8 @@
 # file goes away on `cream remove stvor-agent`).
 schema: cream/v1
 name: stvor-agent
-version: 4.7.1
+version: 4.7.2
+# 4.7.2: поведение то же; комментарии о версиях приведены к каталогу 5.34.0 (teleport 5.0.0, агент 5.14.0).
 # 4.7.1: пин пакета stvor-agent 5.14.0.
 # 4.7.0: пин каталога — только для первой установки (Stvor Р14): пакет стоит, версия не задана
 #        (ни пары STVOR_AGENT_VERSION/SHA256, ни STVOR_AGENT_DEB) — install/upgrade ничего не
@@ -82,8 +83,8 @@ targets: {build: exec, live: "yes"}
 provides: [stvor-agent]
 # No depends on `teleport`: the portal's install script puts the agent on and
 # enrolls it before `cream install teleport`. The command label still needs
-# teleport >= 4.0.2 of the same major (managed labels interface, spec
-# stvor-agent §10.2) — the catalog ships one; see README.
+# teleport >= 4.0.2 (managed labels interface, spec stvor-agent §10.2) — the
+# catalog ships teleport 5.0.0; see README.
 hooks:
   install: {timeout: 10m}
   upgrade: {timeout: 10m}

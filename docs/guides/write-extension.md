@@ -19,12 +19,12 @@ tools/new-extension.sh <имя> [--stage system|early|cloud-user|graphical]
                              [--arch amd64,arm64]
 ```
 
-Каркас кладёт в `extensions/debian/<имя>/` манифест (`schema: cream/v1`, `cream:`
-по стадии), хуки `install` и `remove`, при `--stage` — `configure` нужной стадии,
+Каркас кладёт в `extensions/debian/<имя>/` манифест (`schema: cream/v1`, `cream: ">=1.6.0"` —
+пин каталога, выше минимума любой стадии), хуки `install` и `remove`, при `--stage` — `configure` нужной стадии,
 пример ключа `<ИМЯ>_EXAMPLE`, H-тест `tests/test-<имя>.sh` и README по
 [шаблону](../reference/extension-readme.md). `--cloud-user` объявляет `depends` на
-библиотеку `cloud-user`, зовёт её из `configure` и ставит `every_boot: true` с
-`cream: ">=1.2.0"` (признак А3); `--library` даёт `kind: library` без хуков.
+библиотеку `cloud-user`, зовёт её из `configure` и ставит `every_boot: true`
+(признак А3); `--library` даёт `kind: library` без хуков.
 `tests/live.env` каркас не кладёт: с ним расширение попадает в живые прогоны CI,
 и заводит его автор, когда `install` делает настоящую работу.
 

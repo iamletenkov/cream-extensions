@@ -36,7 +36,7 @@ cream source add core --path /opt/catalog --sync
 
 step "набор openwrt-amd64: подделка с теми же путями"
 mkdir -p /opt/set/teleport/lib
-printf '#!/bin/sh\necho "Teleport v18.10.0 git:fake go1.25"\n' >/opt/set/teleport/teleport
+printf '#!/bin/sh\necho "Teleport v18.11.1 git:fake go1.25"\n' >/opt/set/teleport/teleport
 printf '#!/bin/sh\necho fdpass\n' >/opt/set/teleport/fdpass-teleport
 echo glibc >/opt/set/teleport/lib/libc.so.6
 chmod 0755 /opt/set/teleport/teleport /opt/set/teleport/fdpass-teleport
@@ -65,7 +65,7 @@ eq "keep.d" "/opt/teleport/data/ /opt/teleport/.cream-owned /opt/cream/var/ext/t
 	"$(grep -v '^#' /lib/upgrade/keep.d/teleport | tr '\n' ' ' | sed 's/ $//')"
 hasnt /etc/teleport.yaml
 # The pin of the set (restore.sh of Stvor reads it after a sysupgrade).
-eq "pin набора" "TELEPORT_VERSION=18.10.0 TELEPORT_SHA256=$sha" \
+eq "pin набора" "TELEPORT_VERSION=18.11.1 TELEPORT_SHA256=$sha" \
 	"$(tr '\n' ' ' </opt/cream/var/ext/teleport-openwrt/installed-pin | sed 's/ $//')"
 eq "pin набора 0600" -rw------- "$(mode /opt/cream/var/ext/teleport-openwrt/installed-pin)"
 
