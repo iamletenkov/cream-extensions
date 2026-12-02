@@ -687,10 +687,30 @@ check_not "имя источника не того вида — не в журн
 new_root; echo 3.1.0 > "$FAKE/installed"
 hook upgrade "${SRC_ENV[@]}" >/dev/null 2>&1; rc=$?
 eq "стоит, источник с ключом, версии нет — ничего" "0 " "$rc $(calls)"
-# The key never reaches a child: not in argv or environment of curl, dpkg, stvor-agent.
-new_root
-hook install "${SRC_ENV[@]}" >/dev/null 2>&1
+# The key never reaches a child: not in argv or environment of curl, dpkg, stvor-agent,
+# nor of the coreutils the hook runs directly (not through sa_run) — the hook takes
+# the key out of its environment first. Pass-through wrappers log their environment.
+wrap_coreutils(){
+    local c real
+    for c in mktemp cp sha256sum grep tail basename rm; do
+        real="$(command -v "$c")"
+        {
+            echo '#!/usr/bin/env bash'
+            printf 'env >> %q\n' "$FAKE/core-$c.env"
+            printf 'exec %q "$@"\n' "$real"
+        } > "$ROOT/bin/$c"
+        chmod +x "$ROOT/bin/$c"
+    done
+}
+new_root; wrap_coreutils
+hook install "${SRC_ENV[@]}" >/dev/null 2>&1; rc=$?
+eq "ключ источника, обёртки coreutils — установка прошла" "0 dpkg -i stvor-agent_4.0.0_amd64.deb $SUM_AMD64" "$rc $(installed)"
+check "ключ источника — coreutils вызывались" test -s "$FAKE/core-mktemp.env"
 check_not "ключ источника — ни в argv, ни в окружении фейков" grep -rqF -- "$SKEY" "$FAKE"/*.argv "$FAKE"/*.env
+check_not "ключ источника — CREAM_SOURCE_TOKEN снят до coreutils" grep -qF CREAM_SOURCE_TOKEN "$FAKE"/core-*.env
+new_root; echo 3.1.0 > "$FAKE/installed"; wrap_coreutils
+hook upgrade "${SRC_ENV[@]}" STVOR_AGENT_VERSION=4.0.0 STVOR_AGENT_SHA256="$SUM_AMD64" >/dev/null 2>&1
+check_not "ключ источника, upgrade — снят до coreutils" grep -qF CREAM_SOURCE_TOKEN "$FAKE"/core-*.env
 
 echo "== назначение после сборки: ключи установки из домена cream =="
 # cream keeps the install keys in the domain and hands them to every later hook: the

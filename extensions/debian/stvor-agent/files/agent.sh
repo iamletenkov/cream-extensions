@@ -165,10 +165,10 @@ sa_check_source(){
         [[ "$CREAM_SOURCE_DIST" =~ $RE_SA_DIST ]] \
             || sa_die "CREAM_SOURCE_DIST: база источника $SA_SOURCE — не https://<домен>/dist (без учётных данных, запроса и фрагмента)"
         SA_DIST="$CREAM_SOURCE_DIST"
-        if [[ -n "${CREAM_SOURCE_TOKEN:-}" ]]; then
-            sa_bearer_ok "$CREAM_SOURCE_TOKEN" \
+        if [[ -n "${SA_SOURCE_TOKEN:-}" ]]; then
+            sa_bearer_ok "$SA_SOURCE_TOKEN" \
                 || sa_die "CREAM_SOURCE_TOKEN: ключ источника $SA_SOURCE не того вида (одна строка 16–512 символов base64url/токена)"
-            SA_BEARER="$CREAM_SOURCE_TOKEN"
+            SA_BEARER="$SA_SOURCE_TOKEN"
             sa_log "раздача источника $SA_SOURCE, с ключом источника"
         else
             sa_log "раздача источника $SA_SOURCE, без ключа"
@@ -266,6 +266,16 @@ sa_fetch(){
     echo "$file"
 }
 
+# sa_take_source_token: the key of the cream source into SA_SOURCE_TOKEN, a shell
+# variable that is not exported, and CREAM_SOURCE_TOKEN out of the environment — first
+# thing in the hook, before any command, so no child (coreutils too, not only those
+# run through sa_run) inherits it.
+sa_take_source_token(){
+    SA_SOURCE_TOKEN="${CREAM_SOURCE_TOKEN:-}"
+    export -n SA_SOURCE_TOKEN
+    unset CREAM_SOURCE_TOKEN
+}
+
 # hooks/install, hooks/upgrade: .deb → sha256 → dpkg -i. The package's own
 # postinst enables the unit and restarts the service if the agent is enabled;
 # in a build (no systemd) it only links the unit.
@@ -280,6 +290,7 @@ sa_fetch(){
 # the cream domain, its key file gone) names no version and changes nothing.
 sa_hook_install(){
     local arch work deb have
+    sa_take_source_token
     have="$(sa_installed_version)"
     if [[ -n "$have" && -z "${STVOR_AGENT_VERSION:-}${STVOR_AGENT_SHA256:-}${STVOR_AGENT_DEB:-}" ]]; then
         sa_log "stvor-agent $have уже установлен, версия не задана — пакет не трогаю: пин каталога — только для первой установки, дальше версию задаёт назначение портала (STVOR_AGENT_VERSION, STVOR_AGENT_SHA256, STVOR_AGENT_DEB)"
