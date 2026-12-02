@@ -16,7 +16,6 @@ DEB="$REPO/extensions/debian/stvor-agent"
 . "$HERE/../../../../tools/hooktest.sh"
 ht_init
 
-GH=https://github.com/iamletenkov/stvor-agent/releases/download
 MIRROR=https://stvor.example.org/dist/teleport
 TOKEN="tok-$RANDOM$RANDOM-label-secret"
 
@@ -253,14 +252,65 @@ check_not "пина нет — curl не звался" ht_called '^curl '
 eq "пина нет — pin записан" "STVOR_AGENT_VERSION=4.1.0|STVOR_AGENT_SHA256=$TGZ_SHA|" "$(apin)"
 eq "пина нет — 0600" 600 "$(stat -c %a "$S/installed-pin")"
 
-echo "== arm64, релиз GitHub по умолчанию =="
+echo "== arm64 =="
 setup
 echo aarch64 > "$FAKE/uname"
-ht_hook install STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$TGZ_SHA"; eq "install — 0" 0 "$?"
-check "URL релиза arm64" ht_called "^curl .* $GH/v4.1.0/stvor-agent_4.1.0_linux_arm64.tar.gz$"
+installed; eq "install — 0" 0 "$?"
+check "tar.gz arm64" ht_called "^curl .* $MIRROR/stvor-agent_4.1.0_linux_arm64.tar.gz$"
 echo mips > "$FAKE/uname"
-ht_hook install STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$TGZ_SHA"; check "mips — отказ" test "$?" -ne 0
+installed; check "mips — отказ" test "$?" -ne 0
 check "сообщение об архитектуре" grep -q 'архитектура mips не поддерживается' "$ROOT/out"
+
+echo "== источника нет — отказ до сети; поставленный агент без источника не трогается =="
+# Всё со Створа (владелец, 2026-12-02): запасного адреса GitHub нет, он — только явным зеркалом.
+check_not "запасного адреса в обёртке нет" grep -qE 'releases/download|SA_RELEASES' "$SRC/files/agent.sh"
+for h in install upgrade; do
+    for v in "" 4.1.0; do
+        setup; pin 4.1.0 "$TGZ_SHA" "$(printf 'b%.0s' {1..64})"
+        ht_hook "$h" STVOR_AGENT_VERSION="$v" STVOR_AGENT_SHA256="${v:+$TGZ_SHA}"
+        check "$h, версия «$v», источника нет — отказ" test "$?" -ne 0
+        for k in 'источника нет' STVOR_AGENT_DIST STVOR_AGENT_TARBALL STVOR_AGENT_MIRROR; do
+            check "$h, версия «$v», источника нет — назван: $k" grep -qF "$k" "$ROOT/out"
+        done
+        check_not "$h, версия «$v», источника нет — до сети" ht_called '^curl '
+        check "$h, версия «$v», источника нет — ничего не поставлено" nothing_installed
+    done
+done
+GH_MIRROR=https://github.com/iamletenkov/stvor-agent/releases/download/v4.1.0
+setup
+ht_hook install STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$TGZ_SHA" STVOR_AGENT_MIRROR="$GH_MIRROR"
+eq "GitHub — только явным зеркалом" 0 "$?"
+check "GitHub явным зеркалом — его адрес" ht_called "^curl .* $GH_MIRROR/stvor-agent_4.1.0_linux_amd64.tar.gz$"
+# Поставлено, версия и источник не заданы: пин каталога другой — не качается и не падает
+# (пин — только для первой установки, как debian/stvor-agent), права и службы — как всегда.
+for h in install upgrade; do
+    setup; installed; eq "$h: 4.1.0 поставлен" 0 "$?"
+    pin 4.2.0 "$(printf 'a%.0s' {1..64})" "$(printf 'b%.0s' {1..64})"
+    : > "$FAKE/calls"
+    ht_hook "$h"; eq "$h, стоит 4.1.0, источника нет — 0" 0 "$?"
+    check_not "$h, стоит 4.1.0, источника нет — без сети" ht_called '^curl '
+    check "$h, стоит 4.1.0, источника нет — строка" grep -qF 'только для первой установки' "$ROOT/out"
+    check "$h, стоит 4.1.0, источника нет — бинарь прежний" grep -q 'stvor-agent 4.1.0' "$ROOT/usr/bin/stvor-agent"
+    eq "$h, стоит 4.1.0, источника нет — пин tar.gz прежний" \
+        "STVOR_AGENT_VERSION=4.1.0|STVOR_AGENT_SHA256=$TGZ_SHA|" "$(apin)"
+    check_not "$h, стоит 4.1.0, источника нет — без перезапуска" ht_called '^init .* restart$'
+    check "$h, стоит 4.1.0, источника нет — службы включены" ht_called '^init stvor-agent enable$'
+    # Пара домена стоит — ничего; tar.gz прежнего назначения удалён — не отказ.
+    : > "$FAKE/calls"
+    ht_hook "$h" STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$TGZ_SHA"
+    eq "$h, пара домена стоит, источника нет — 0" 0 "$?"
+    ht_hook "$h" STVOR_AGENT_VERSION=4.1.0 STVOR_AGENT_SHA256="$TGZ_SHA" STVOR_AGENT_TARBALL=/nope/agent.tar.gz
+    eq "$h, пара домена стоит, её tar.gz удалён — 0" 0 "$?"
+    check_not "$h, пара домена стоит — без сети" ht_called '^curl '
+    # Названа другая версия, а взять её неоткуда — отказ, записи поставленного целы.
+    ht_hook "$h" STVOR_AGENT_VERSION=4.2.0 STVOR_AGENT_SHA256="$(printf 'a%.0s' {1..64})"
+    check "$h, названа другая версия, источника нет — отказ" test "$?" -ne 0
+    check "$h, названа другая версия, источника нет — причина" grep -qF 'источника нет' "$ROOT/out"
+    check_not "$h, названа другая версия, источника нет — без сети" ht_called '^curl '
+    eq "$h, названа другая версия, источника нет — запись цела" "4.1.0 $TGZ_SHA" "$(cat "$S/installed")"
+    eq "$h, названа другая версия, источника нет — пин tar.gz цел" \
+        "STVOR_AGENT_VERSION=4.1.0|STVOR_AGENT_SHA256=$TGZ_SHA|" "$(apin)"
+done
 
 echo "== раздача портала STVOR_AGENT_DIST: <DIST>/stvor-agent/v<версия>/<файл> =="
 # Версия — из пары или пина каталога: подъём пина не требует нового адреса.

@@ -132,9 +132,9 @@ jobs:
       - name: Install PyYAML
         run: python -m pip install --disable-pip-version-check pyyaml
 
-      # stvor-agent приватный: релиз без токена — 404. .deb по пину каталога
+      # Запасного источника у расширения stvor-agent нет (4.8.0). .deb по пину каталога
       # качается с AGENT_RELEASES_TOKEN и отдаётся контейнеру локальным зеркалом
-      # (STVOR_AGENT_MIRROR); сумму по-прежнему сверяет хук с pin.env.
+      # (явный STVOR_AGENT_MIRROR); сумму по-прежнему сверяет хук с pin.env.
       - name: Local mirror of stvor-agent
         if: matrix.ext == 'stvor-agent'
         env:

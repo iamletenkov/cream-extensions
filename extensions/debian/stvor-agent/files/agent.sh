@@ -28,12 +28,12 @@
 #       cream source the extension comes from, its base and its key: with none of
 #       DEB, DIST and MIRROR the .deb is <base>/stvor-agent/v<version>/<deb name>, the
 #       key the bearer on the stdin of curl, https only; no key — without it
-#   default source — the GitHub release of the version
+#   none of them — a refusal before any network (the owner, 2026-12-02: everything from
+#       Stvor); GitHub — only by an explicit STVOR_AGENT_MIRROR
 # The labels token is never an input here: `stvor-agent enable` takes it on
 # stdin. Children (curl, dpkg, stvor-agent) get a minimal environment of their
 # own, so nothing the caller had in its environment reaches them.
 
-SA_RELEASES=https://github.com/iamletenkov/stvor-agent/releases/download
 RE_SA_VERSION='^[0-9]+\.[0-9]+\.[0-9]+$'
 RE_SA_SHA256='^[0-9a-f]{64}$'
 RE_SA_URL='^https?://[A-Za-z0-9._~:/%+-]+$'
@@ -55,14 +55,12 @@ sa_log(){ >&2 echo "stvor-agent: $*"; }
 sa_die(){ >&2 echo "stvor-agent: ОШИБКА: $*"; exit 1; }
 
 sa_deb_name(){ echo "stvor-agent_$1_$2.deb"; }
-# sa_url <version> <arch> <mirror> [<dist>]
+# sa_url <version> <arch> <mirror> [<dist>]: one of the two is set (sa_check_source).
 sa_url(){
     if [[ -n "${4:-}" ]]; then
         echo "${4%/}/stvor-agent/v$1/$(sa_deb_name "$1" "$2")"
-    elif [[ -n "$3" ]]; then
-        echo "${3%/}/$(sa_deb_name "$1" "$2")"
     else
-        echo "$SA_RELEASES/v$1/$(sa_deb_name "$1" "$2")"
+        echo "${3%/}/$(sa_deb_name "$1" "$2")"
     fi
 }
 # sa_pin_get <file> <KEY>: the value of KEY= (data, not sourced).
@@ -128,7 +126,7 @@ sa_select(){
 #   3. the base of the cream source the extension comes from (cream >= 1.6.0,
 #      ADR 0006 of cream, Р6): CREAM_SOURCE_DIST with the key CREAM_SOURCE_TOKEN —
 #      the bearer only to that https base; no key — the download without it (Р13);
-#   4. the GitHub release. A key without a base has no destination and is not used.
+#   4. none — a refusal. A key without a base has no destination and is not used.
 sa_check_source(){
     local mirror="${STVOR_AGENT_MIRROR:-}" deb="${STVOR_AGENT_DEB:-}" dist="${STVOR_AGENT_DIST:-}" src k=""
     SA_DIST="" SA_SOURCE="" SA_BEARER=""
@@ -173,6 +171,8 @@ sa_check_source(){
         else
             sa_log "раздача источника $SA_SOURCE, без ключа"
         fi
+    elif [[ -z "$src" ]]; then
+        sa_die "источника нет — укажите STVOR_AGENT_DIST=https://<домен>/dist (раздача Stvor), STVOR_AGENT_DEB (локальный .deb) или STVOR_AGENT_MIRROR, либо ставьте из источника cream с базой раздачи (cream source add … --dist https://<домен>/dist --auth-file <файл>)"
     fi
     return 0
 }

@@ -88,9 +88,9 @@ teleport-openwrt set-managed`), служба телеметрии шлёт на 
 <!-- catalog:params -->
 | Ключ | Тип | Умолчание | Что задаёт |
 |---|---|---|---|
-| `STVOR_AGENT_VERSION` | строка `^[0-9]+\.[0-9]+\.[0-9]+$` | пусто | версия агента; задаётся вместе с STVOR_AGENT_SHA256, пусто — пин каталога (files/pin.env) *(только при установке)* |
+| `STVOR_AGENT_VERSION` | строка `^[0-9]+\.[0-9]+\.[0-9]+$` | пусто | версия агента; задаётся вместе с STVOR_AGENT_SHA256, пусто — пин каталога (files/pin.env); агент стоит и источник не задан — не трогается *(только при установке)* |
 | `STVOR_AGENT_SHA256` | строка `^[0-9a-f]{64}$` | пусто | sha256 tar.gz архитектуры машины; задаётся вместе с STVOR_AGENT_VERSION *(только при установке)* |
-| `STVOR_AGENT_MIRROR` | `str` | пусто | устарел (адрес с версией ломается на подъёме пина) — STVOR_AGENT_DIST; база зеркала, файл плоско <база>/stvor-agent_<версия>_linux_<arch>.tar.gz; пусто — релиз GitHub *(только при установке)* |
+| `STVOR_AGENT_MIRROR` | `str` | пусто | устарел (адрес с версией ломается на подъёме пина) — STVOR_AGENT_DIST; база зеркала, файл плоско <база>/stvor-agent_<версия>_linux_<arch>.tar.gz; без DIST, MIRROR и TARBALL — отказ *(только при установке)* |
 | `STVOR_AGENT_DIST` | строка `^https://[A-Za-z0-9.:/-]+$` | пусто | раздача портала Stvor https://<домен>/dist: файл <DIST>/stvor-agent/v<версия>/stvor-agent_<версия>_linux_<arch>.tar.gz, версия — пары или пина; взаимоисключим с STVOR_AGENT_MIRROR и STVOR_AGENT_TARBALL *(только при установке)* |
 | `STVOR_AGENT_TARBALL` | `path` | пусто | локальный tar.gz (офлайн, абсолютный путь); взаимоисключим с STVOR_AGENT_DIST и STVOR_AGENT_MIRROR *(только при установке)* |
 | `STVOR_AGENT_AUTH_FILE` | `path` | пусто | файл с ключом зеркала (sbk_ сборщика для закрытого /dist портала, секрет сборки): Authorization: Bearer только к STVOR_AGENT_DIST или https STVOR_AGENT_MIRROR, на stdin curl — не в argv и не на диске *(только при установке)* |
@@ -115,8 +115,12 @@ teleport-openwrt set-managed`), служба телеметрии шлёт на 
   `STVOR_AGENT_PIN_SHA256_AMD64`, `STVOR_AGENT_PIN_SHA256_ARM64` — суммы tar.gz). Задана
   одна из двух — отказ. Пин без версии или без суммы своей архитектуры — отказ до
   сети: до первого выпуска агента с tar.gz пин пуст, и нужна явная пара (скрипт
-  установки Stvor передаёт её всегда). Источник по умолчанию — релиз GitHub
-  `…/releases/download/v<версия>/stvor-agent_<версия>_linux_<arch>.tar.gz`.
+  установки Stvor передаёт её всегда).
+- **Источника нет — отказ** (с 1.8.0): ни `STVOR_AGENT_DIST`, ни `STVOR_AGENT_MIRROR`, ни
+  `STVOR_AGENT_TARBALL` (или его файла нет) — отказ до сети и до снятия `installed-pin`.
+  Запасного адреса нет: релиз GitHub — только явным `STVOR_AGENT_MIRROR`. Названная пара уже
+  стоит — источник не нужен. Агент стоит, а не заданы ни версия, ни источник — пин каталога не
+  читается, остаётся прежняя пара (права и службы выставляются как всегда), код 0.
 - Пин поднимает `tools/agent-bump.sh` из того же `SHA256SUMS` выпуска, что и `.deb`-пин
   `debian/stvor-agent`; выпуск без tar.gz пин OpenWrt не трогает.
 
@@ -155,7 +159,7 @@ RUN_COMMAND cream install --with-deps stvor-agent-openwrt STVOR_AGENT_VERSION=<v
 | `stvor-agent enable` | токен меток, `/etc/init.d/stvor-agent enable` и `restart`; служба (root) берёт токен телеметрии и стартует `stvor-agent-telemetry` |
 | загрузка | `configure` (S95) выставляет владельца и права состояния; procd стартует службы из `rc.d`, каждую — только при её токене; `/var/run/stvor-agent-telemetry` init-скрипт создаёт сам |
 | `cream set` (хук `apply`) | перезапуск работающих служб фоном |
-| `cream upgrade` | новый tar.gz; работающие службы перезапускаются |
+| `cream upgrade` | новый tar.gz; работающие службы перезапускаются. Источник не задан и версия тоже — агент не трогается |
 | `sysupgrade` с сохранением настроек | `keep.d` хранит `machine-id`, `state.json`, `telemetry-token.src`, оба токена, ключ робота и корни, домен, маркер пользователя и пин tar.gz `installed-pin`; повтор `cream install` возвращает того же агента без новых токенов, `install` и `configure` чинят права ([ниже](#sysupgrade)) |
 | `stvor-agent connect` | код из stdin в `/opt/stvor-agent/connect/` (0700 root), `/etc/init.d/stvor-agent-connect enable` и `start`; на исходе (`done` или отказ) служба сама делает `disable` и `stop` ([ниже](#служба-подключения)) |
 | `cream remove` | служба подключения остановлена, `stvor-agent disable`, службы выключены, всё поставленное стёрто, `reload-apps` узла |
@@ -274,7 +278,7 @@ firstboot: `printf '%s' '<код>' | stvor-agent connect URL=https://<домен
 
 - **V** — `make cream-validate` и `make cream-check` по staged-дереву, `tools/lint-hooks.sh`.
 - **H** — `tests/test-stvor-agent-openwrt.sh`: ключи сверены с `debian/stvor-agent`,
-  выбор версии (явная пара, пин, половина пары), источник (зеркало, GitHub, файл), сверка
+  выбор версии (явная пара, пин, половина пары), источник (раздача, зеркало, файл; без источника — отказ до сети), сверка
   sha256 и состав tar.gz до изменений, раскладка и права, пользователь
   `stvor-telemetry` (создан — снимается, чужой — остаётся), `reload-apps` только на живой
   машине с procd, перезапуск работающих служб при обновлении и в `apply`, применитель

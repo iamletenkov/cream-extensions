@@ -5,7 +5,10 @@
 # file goes away on `cream remove stvor-agent`).
 schema: cream/v1
 name: stvor-agent
-version: 4.7.2
+version: 4.8.0
+# 4.8.0: запасного источника — релиза GitHub — больше нет (решение владельца 2026-12-02, всё
+#        со Створа): без STVOR_AGENT_DEB, STVOR_AGENT_DIST, STVOR_AGENT_MIRROR и базы источника
+#        cream — отказ до сети. Стоящий агент без заданной версии по-прежнему не трогается.
 # 4.7.2: поведение то же; комментарии о версиях приведены к каталогу 5.34.0 (teleport 5.0.0, агент 5.14.0).
 # 4.7.1: пин пакета stvor-agent 5.14.0.
 # 4.7.0: пин каталога — только для первой установки (Stvor Р14): пакет стоит, версия не задана
@@ -117,7 +120,7 @@ config:
       default: ""
       empty: true
       scope: install
-      description: "устарел (адрес с версией ломается на подъёме пина) — STVOR_AGENT_DIST; база зеркала, файл плоско <база>/stvor-agent_<версия>_<arch>.deb; пусто — база источника cream, нет её — релиз GitHub"
+      description: "устарел (адрес с версией ломается на подъёме пина) — STVOR_AGENT_DIST; база зеркала, файл плоско <база>/stvor-agent_<версия>_<arch>.deb; пусто — база источника cream, нет и её — отказ"
     STVOR_AGENT_DIST:
       type: "re:^https://[A-Za-z0-9.:/-]+$"
       default: ""
