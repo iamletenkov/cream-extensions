@@ -9,7 +9,7 @@
 |---|---|
 | ОС | Debian ≥ 12, Ubuntu ≥ 20.04 |
 | Архитектура | amd64, arm64 |
-| cream | ≥ 1.0.0 |
+| cream | ≥ 1.6.0 |
 | Даёт | `teleport-node` |
 | Требует | — |
 | Зависит от | — |
@@ -59,12 +59,12 @@
 <!-- catalog:params -->
 | Ключ | Тип | Умолчание | Что задаёт |
 |---|---|---|---|
-| `TELEPORT_VERSION` | строка `^[0-9]+\.[0-9]+\.[0-9]+$` | `18.10.0` | версия Teleport; не новее кластера, для bound_keypair — не ниже 18.8.0 *(только при установке)* |
-| `TELEPORT_SHA256` | строка `^[0-9a-f]{64}$` | пусто | sha256 тарбола архитектуры машины; пусто — .sha256 с cdn.teleport.dev *(только при установке)* |
-| `TELEPORT_MIRROR` | строка `^https?://[A-Za-z0-9.:/-]+$` | пусто | база зеркала <base>/binaries/teleport/<ver>/<тарбол>; пусто — cdn.teleport.dev *(только при установке)* |
+| `TELEPORT_VERSION` | строка `^[0-9]+\.[0-9]+\.[0-9]+$` | пусто | версия Teleport; пусто — поставленная, а ничего не стоит — пина форка каталога; не новее кластера, для bound_keypair — не ниже 18.8.0 *(только при установке)* |
+| `TELEPORT_SHA256` | строка `^[0-9a-f]{64}$` | пусто | sha256 тарбола архитектуры машины; пусто — из пина форка (раздача портала) или .sha256 CDN (TELEPORT_MIRROR=https://cdn.teleport.dev) *(только при установке)* |
+| `TELEPORT_MIRROR` | строка `^https?://[A-Za-z0-9.:/-]+$` | пусто | база зеркала <base>/binaries/teleport/<ver>/<тарбол>; https://cdn.teleport.dev — официальный CDN (только явно); пусто — раздача портала *(только при установке)* |
 | `TELEPORT_TARBALL` | `path` | пусто | локальный тарбол (офлайн, нужен TELEPORT_SHA256); взаимоисключим с TELEPORT_MIRROR и TELEPORT_DIST *(только при установке)* |
-| `TELEPORT_DIST` | строка `^https://[A-Za-z0-9.:/-]+$` | пусто | раздача портала Stvor <база>/teleport/<тег>/<тарбол>; только с TELEPORT_TAG и TELEPORT_SHA256 *(только при установке)* |
-| `TELEPORT_TAG` | строка `^v[0-9]+\.[0-9]+\.[0-9]+-stvor\.[0-9]+$` | пусто | тег сборки форка vX.Y.Z-stvor.N (X.Y.Z = TELEPORT_VERSION); с TELEPORT_DIST или TELEPORT_TARBALL *(только при установке)* |
+| `TELEPORT_DIST` | строка `^https://[A-Za-z0-9.:/-]+$` | пусто | раздача портала Stvor https://<домен>/dist: <база>/teleport/<тег>/<тарбол>; без тега и суммы — из пина форка при первой установке; пусто — раздача привязанного агента *(только при установке)* |
+| `TELEPORT_TAG` | строка `^v[0-9]+\.[0-9]+\.[0-9]+-stvor\.[0-9]+$` | пусто | тег сборки форка vX.Y.Z-stvor.N (X.Y.Z = TELEPORT_VERSION); с раздачей портала или TELEPORT_TARBALL; пусто при первой установке с раздачи — тег пина *(только при установке)* |
 | `TELEPORT_PROXY` | строка `^[a-z0-9][a-z0-9.-]{0,252}(:[0-9]{1,5})?$` | пусто | прокси кластера host[:port]; пишет только join *(только чтение)* |
 | `TELEPORT_JOIN_METHOD` | `token` \| `bound_keypair` | `token` | метод регистрации; пишет только join *(только чтение)* |
 | `TELEPORT_TOKEN` | строка `^[A-Za-z0-9._-]{8,256}$` | пусто | имя токена bound_keypair (не секрет); у метода token пусто; пишет только join *(только чтение)* |
@@ -83,8 +83,10 @@
 **Ключи установки** (`scope: install`, смена — повтор `cream install teleport KEY=…`):
 
 - `TELEPORT_VERSION` — **не новее кластера**, не старше на мажор; для
-  `bound_keypair` — не ниже 18.8.0.
-- `TELEPORT_SHA256` — пусто: `.sha256` с `cdn.teleport.dev` (второй канал, если
+  `bound_keypair` — не ниже 18.8.0. Пусто — поставленная версия, а если Teleport ещё нет —
+  версия пина форка каталога.
+- `TELEPORT_SHA256` — пусто: при раздаче портала — сумма пина форка для архитектуры машины;
+  при `TELEPORT_MIRROR` — `.sha256` с `cdn.teleport.dev` (второй канал, если
   тарбол с зеркала). Своя сборка Teleport на зеркале (форк той же версии) — не тот
   тарбол, что описывает `.sha256` CDN: её сумму задают явно. С заданной суммой
   `install`/`upgrade` сверяют и версию, и сумму поставленного тарбола (файл
@@ -93,14 +95,17 @@
   `--reinstall`. Без суммы — сверка только по версии. Перед скачиванием нового тарбола
   `installed-pin` снимается: прерванная установка (чужая сумма, обрыв) не выглядит завершённой.
 - `TELEPORT_MIRROR` — база зеркала:
-  `<база>/binaries/teleport/<версия>/teleport-v<версия>-linux-<arch>-bin.tar.gz`;
-  пусто — `cdn.teleport.dev`.
+  `<база>/binaries/teleport/<версия>/teleport-v<версия>-linux-<arch>-bin.tar.gz`.
+  Официальный CDN — только явно: `TELEPORT_MIRROR=https://cdn.teleport.dev` (его раскладка
+  `https://cdn.teleport.dev/teleport-v<версия>-linux-<arch>-bin.tar.gz`, сумма — его `.sha256`).
 - `TELEPORT_DIST` + `TELEPORT_TAG` — раздача портала Stvor: тарбол по
   `<база>/teleport/<тег>/teleport-v<версия>-linux-<arch>-bin.tar.gz`, тег — сборка форка
   `vX.Y.Z-stvor.N` той же X.Y.Z, что `TELEPORT_VERSION`. Портал отвечает 302 на подписанную
   ссылку S3 (тот же или другой хост): curl идёт по редиректу только по https
-  (`--proto =https --proto-redir =https`). Задаются вместе и только с `TELEPORT_SHA256`
-  (сумма форка на `cdn.teleport.dev` не лежит).
+  (`--proto =https --proto-redir =https`). Сумма — `TELEPORT_SHA256` (сумма форка на
+  `cdn.teleport.dev` не лежит). При первой установке `TELEPORT_DIST` без `TELEPORT_TAG` и
+  `TELEPORT_SHA256` берёт тег и сумму из пина форка (заданные явно побеждают; версия не пина
+  без тега — отказ); на машине с Teleport тег и сумма задаются явно.
   Доверие — закреплённым корням агента stvor-agent v2, когда они есть: `--cacert
   /etc/stvor-agent/roots.pem` (и `--capath` на каталог с их копией, чтобы системные корни
   сборки curl не добавились); нет `roots.pem` (агент не ставился или ещё не
@@ -117,10 +122,51 @@
   X.Y.Z, что `TELEPORT_VERSION`) — офлайн-сборка форка: тег ничего не качает, только пишется
   в `installed-pin`; тот же тарбол с новым тегом переписывает пин без переустановки бинаря.
 
-Источник тарбола — один из трёх: `TELEPORT_MIRROR`, `TELEPORT_DIST` + `TELEPORT_TAG` или
+Источник тарбола — один из трёх: `TELEPORT_MIRROR`, `TELEPORT_DIST` (+ `TELEPORT_TAG`) или
 `TELEPORT_TARBALL` (с ним — по желанию `TELEPORT_TAG`); два сразу — отказ до скачивания.
-Ни одного — `cdn.teleport.dev`. `TELEPORT_TAG` без `TELEPORT_DIST` и `TELEPORT_TARBALL`
-(в том числе с `TELEPORT_MIRROR`) — отказ.
+`TELEPORT_TAG` с `TELEPORT_MIRROR` — отказ.
+
+**Источник по умолчанию — сборка Створа** (5.0.0). Пин форка — файл расширения
+`files/fork-pin.env` (данные, не скрипт): `TELEPORT_VERSION`, `TELEPORT_TAG`
+(`vX.Y.Z-stvor.N`), `TELEPORT_SHA256_AMD64`, `TELEPORT_SHA256_ARM64` — суммы тарболов
+`linux-<arch>-bin` из `SHA256SUMS` выпуска форка `iamletenkov/teleport-oidc`. Каталог
+подписан выпуском cream-extensions, поэтому сумма приходит не с сервера раздачи.
+
+- **Teleport уже стоит, источника и суммы нет** (обновление расширения, повторный `install`) —
+  ничего не качается и не перезапускается, проверка — до выбора источника и до агента. Пин
+  каталога действует только при первой установке: обновление расширения не меняет Teleport в
+  обход назначения версий порталом и не ставит версию новее кластера. Так `cream upgrade
+  teleport` с 4.x проходит без сети на любом роботе: образ со строкой
+  `TELEPORT_VERSION=18.10.0` (официальный), официальный 18.11.1, подключённый робот
+  (`TELEPORT_TARBALL` + `TELEPORT_TAG`, файла уже нет — сверка по `installed-pin`). Версия в
+  настройках, отличная от поставленной, без источника не меняется — предупреждение в журнале.
+  Заданная сумма, которой нет на машине, без источника — отказ до скачивания.
+- **Первая установка без явного источника** — по порядку:
+  1. **база и ключ источника cream** (cream ≥ 1.6.0: `cream source add … --dist
+     https://<портал>/dist --auth-file <файл>` — так собирается образ). Хук получает
+     `CREAM_SOURCE_DIST` и `CREAM_SOURCE_TOKEN`; тег и сумма — из пина. Ключ снимается из
+     окружения хука первым делом (ни один дочерний процесс его не наследует), уходит только
+     к базе источника заголовком `Authorization: Bearer` в конфиге curl на stdin (`-K -`):
+     не в argv, не в файл, не в вывод; только https, и в редиректе (на чужой хост
+     перенаправления curl заголовок не несёт). Корни — системные, прокси и токен агента не
+     используются: база источника — не портал агента. Без ключа — не ошибка (запрос без
+     заголовка); ключ без базы не используется. База не `https://<домен>/dist` (учётные
+     данные, запрос) или ключ не того вида — отказ до сети. Перед скачиванием — один запрос
+     к базе без перехода по редиректу: 401/403 — отказ «ключ источника … не принят» (или «у
+     источника … нет ключа»), 404 — «файла нет на раздаче источника» — сразу, без минут
+     повторов;
+  2. **раздача портала привязанного stvor-agent v2** (запасной путь для роботов со старым
+     агентом): база — адрес из `url=` файла `/etc/stvor-agent/token` (`https://<портал>/dist`),
+     тег и сумма — из пина, токен и корни — агента (как у `TELEPORT_DIST`);
+  3. ни того, ни другого — отказ «укажите TELEPORT_DIST (раздача Stvor) или
+     TELEPORT_MIRROR»; `url=` не https — отказ.
+
+  Явные `TELEPORT_DIST`, `TELEPORT_MIRROR`, `TELEPORT_TARBALL` главнее источника: ключ
+  источника к чужой базе не уходит. Teleport уже стоит — источник с ключом ничего не качает
+  (см. выше).
+- Архитектура без суммы в пине (не amd64/arm64) — отказ до скачивания.
+- Новый тег форка: импорт и одобрение в «Релизах» портала (иначе `/dist` отвечает 404) →
+  выпуск каталога с новым пином → подъём каталога в bisquite.
 
 Обрыв на LTE: тарбол качается до 5 попыток, каждая докачивает частичный файл (`-C -`),
 паузы между ними 5, 10, 20, 40 с; внутри попытки curl повторяет любую ошибку
@@ -152,7 +198,9 @@
 На машине с подключённым каталогом ([как подключить](../../../docs/getting-started.md)):
 
 ```bash
-sudo cream install --with-deps teleport                                   # 18.10.0 с cdn.teleport.dev
+sudo cream install --with-deps teleport                                   # сборка Створа по пину, раздача привязанного агента
+sudo cream install --with-deps teleport TELEPORT_DIST=https://stvor.example.org/dist  # та же сборка, база явно
+sudo cream install --with-deps teleport TELEPORT_MIRROR=https://cdn.teleport.dev      # официальный, версия пина
 sudo cream install --with-deps teleport TELEPORT_VERSION=18.10.0 TELEPORT_MIRROR=https://binaries.example.org \
     TELEPORT_SHA256=<sha256 тарбола архитектуры машины>
 sudo cream install --with-deps teleport TELEPORT_TARBALL=/media/teleport-v18.10.0-linux-arm64-bin.tar.gz \
@@ -160,10 +208,15 @@ sudo cream install --with-deps teleport TELEPORT_TARBALL=/media/teleport-v18.10.
 ```
 
 В образе bisquite (VMFILE) — только бинарь; регистрация — на машине (`join`
-работает только на живой машине):
+работает только на живой машине). Агента при сборке ещё нет, поэтому источник — каталог
+портала с базой и ключом сборки (`/dist` закрыт); ключ — секрет сборки, не аргумент, и
+после установки источник снимается вместе с ключом:
 
 ```dockerfile
-RUN_COMMAND cream install --with-deps teleport
+RUN_COMMAND --mount=type=secret,id=stvor-dist cream source add stvor --first --archive <снимок каталога> \
+    --sha256 <сумма> --dist https://<портал>/dist --auth-file /run/secrets/stvor-dist --sync
+RUN_COMMAND --mount=type=secret,id=stvor-dist cream install stvor/teleport
+RUN_COMMAND cream source remove stvor
 ```
 
 ## Этапы
@@ -226,7 +279,8 @@ RUN_COMMAND cream install --with-deps teleport
 
 **Платформа:** Debian ≥ 12, Ubuntu ≥ 20.04 (ради Jetson Nano на L4T R32). Тарбол
 Teleport 18.10 arm64 требует glibc ≥ 2.17 (`objdump -T`, 2026-10-20), у focal
-2.31; path-юниты, `PIDFile`, `ConditionPathExists` и `systemctl show --value` есть
+2.31; сборка форка `v18.11.1-stvor.4` linux-arm64 (glibc 2.17) запускается на Jetson Nano
+(Ubuntu 20.04) — проверено 2026-11-23; path-юниты, `PIDFile`, `ConditionPathExists` и `systemctl show --value` есть
 в systemd 245. Ubuntu 18.04 (systemd 237) не поддерживается.
 
 ### Регистрация — `join`
@@ -514,5 +568,6 @@ merged-usr не годится, нужен `/usr/bin/…`); команда по�
   сети. Тестовых переключателей в окружении у боевого скрипта нет. Запускаются
   из `tools/check.sh` вместе с `tools/check-contract-fixtures.sh`.
 - **L** — `make test-live EXT=teleport` (`tests/live.env`: без зависимостей,
-  debian-12, ubuntu-20.04, ubuntu-24.04; тарбол с `cdn.teleport.dev`): установка, повтор,
+  debian-12, ubuntu-20.04, ubuntu-24.04; тарбол с `cdn.teleport.dev` явным
+  `TELEPORT_MIRROR` — портала в прогоне нет): установка, повтор,
   `--reinstall` без изменений, загрузка, `remove`; регистрации в кластере в нём нет.

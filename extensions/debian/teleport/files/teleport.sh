@@ -76,6 +76,13 @@
 # them instant; their bounds are constants, not knobs.
 set -uo pipefail
 
+# The key of the cream source (cream 1.6.0, Р6): into SOURCE_TOKEN, a shell variable
+# that is not exported, and out of the environment first thing — before any command
+# runs, so no child (dirname, coreutils, the binary of Teleport) inherits it.
+SOURCE_TOKEN="${CREAM_SOURCE_TOKEN:-}"
+export -n SOURCE_TOKEN
+unset CREAM_SOURCE_TOKEN
+
 TELEPORT_EXT=teleport
 TELEPORT_DATA_GUEST=/var/lib/teleport
 TELEPORT_BIN_GUEST=/usr/local/bin/teleport
@@ -450,29 +457,223 @@ fetch_teleport(){
 }
 
 
+# The fork build of Stvor the catalog installs first (files/fork-pin.env, data):
+# PIN_VERSION, PIN_TAG and PIN_SHA256 of <arch> (the arch of the tarball). Read
+# line by line, never sourced; a pin not of the form — a refusal before any download.
+FORK_PIN="$(dirname "${BASH_SOURCE[0]}")/fork-pin.env"
+PIN_VERSION="" PIN_TAG="" PIN_SHA256=""
+fork_pin(){
+    local want line k v
+    want="TELEPORT_SHA256_$(tr '[:lower:]' '[:upper:]' <<< "$1")"
+    [[ -f "$FORK_PIN" ]] || die "нет files/fork-pin.env — пина форка в каталоге нет"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        [[ -z "$line" || "$line" == '#'* ]] && continue
+        k="${line%%=*}" v="${line#*=}"
+        case "$k" in
+            TELEPORT_VERSION) [[ "$v" =~ $RE_VERSION ]] && PIN_VERSION="$v" ;;
+            TELEPORT_TAG) [[ "$v" =~ $RE_TAG ]] && PIN_TAG="$v" ;;
+            "$want") [[ "$v" =~ ^[0-9a-f]{64}$ ]] && PIN_SHA256="$v" ;;
+        esac
+    done < "$FORK_PIN"
+    [[ -n "$PIN_VERSION" && -n "$PIN_TAG" ]] || die "files/fork-pin.env: нет версии или тега форка"
+    [[ "$PIN_TAG" =~ $RE_TAG && "${BASH_REMATCH[1]}" == "$PIN_VERSION" ]] \
+        || die "files/fork-pin.env: тег $PIN_TAG — не сборка $PIN_VERSION"
+    [[ -n "$PIN_SHA256" ]] || die "в пине форка нет суммы для $1 ($want) — задайте TELEPORT_SHA256 и источник явно"
+}
+
+# agent_dist — the distribution of the portal the bound stvor-agent v2 talks to: the
+# origin of url= in /etc/stvor-agent/token (url=<base>/robot-api/v1/labels) + /dist.
+# 1 — no agent config or no url= in it; an address that is not https — a refusal
+# (the access token of the agent never goes over http).
+agent_dist(){
+    local line url=""
+    [[ -f "$AGENT_CONFIG" ]] || return 1
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        if [[ "$line" == url=* ]]; then url="${line#url=}"; break; fi
+    done < "$AGENT_CONFIG"
+    [[ -n "$url" ]] || return 1
+    [[ "$url" =~ ^(https://[A-Za-z0-9.-]+(:[0-9]{1,5})?)(/[^[:space:]]*)?$ ]] \
+        || die "url= в ${AGENT_CONFIG#"$ROOT"} — не https-адрес портала; укажите TELEPORT_DIST (раздача Stvor) или TELEPORT_MIRROR"
+    printf '%s/dist\n' "${BASH_REMATCH[1]}"
+}
+
+# The vanilla CDN — only by an explicit TELEPORT_MIRROR=https://cdn.teleport.dev; its
+# tarballs lie in its own layout, the one the core keeps for an empty mirror.
+CDN=https://cdn.teleport.dev
+
+# The base and the key of the cream source the extension comes from (cream 1.6.0,
+# ADR 0006 of cream, Р6, Р13): CREAM_SOURCE_DIST — https://<host>/dist, checked by the
+# regex of TELEPORT_DIST before any network; the key (SOURCE_TOKEN, taken out of the
+# environment at the top) goes only with that base, as `Authorization: Bearer` in the
+# curl config on its stdin (-K -) — never in argv, a file or the output. A key without
+# a base is not used; a base without a key is no error: the distribution judges.
+RE_SOURCE_NAME='^[a-z0-9][a-z0-9._-]{0,63}$'
+RE_BEARER='^[A-Za-z0-9._~+/=-]+$'
+BEARER_MIN=16
+BEARER_MAX=512
+SOURCE_DIST="" SOURCE_NAME=""
+
+# source_dist — SOURCE_DIST and SOURCE_NAME of the source of this hook; 1 — the source
+# has no base. A base or a key not of the form — a refusal (their values unechoed: a
+# name not of the form is shown as "cream", the key never).
+source_dist(){
+    local dist="${CREAM_SOURCE_DIST:-}" name="${CREAM_SOURCE_NAME:-}"
+    [[ -n "$dist" ]] || return 1
+    [[ "$name" =~ $RE_SOURCE_NAME ]] || name=cream
+    [[ "$dist" =~ $RE_DIST ]] \
+        || die "CREAM_SOURCE_DIST: база источника $name — не https://<домен>/dist (без учётных данных, запроса и фрагмента)"
+    if [[ -n "$SOURCE_TOKEN" ]]; then
+        (( ${#SOURCE_TOKEN} >= BEARER_MIN && ${#SOURCE_TOKEN} <= BEARER_MAX )) && [[ "$SOURCE_TOKEN" =~ $RE_BEARER ]] \
+            || die "CREAM_SOURCE_TOKEN: ключ источника $name не того вида (одна строка $BEARER_MIN–$BEARER_MAX символов base64url/токена)"
+    fi
+    SOURCE_DIST="$dist" SOURCE_NAME="$name"
+}
+
+# The download from the base of the source goes through the core's dist_flags and
+# download, wrapped here: the core's own under core_<name>, the layer's in their place
+# (the core and teleport-openwrt stay as they are).
+eval "core_$(declare -f dist_flags)"
+eval "core_$(declare -f download)"
+
+# dist_flags <work dir> — from the base of the source (SOURCE_DIST): https only, the
+# redirect too (curl never carries the header to another host of a redirect), the
+# system roots and no proxy — that base is not the portal of the agent, so neither its
+# pinned roots nor its proxy nor its access token; only the key of the source, when
+# there is one. Otherwise — the core's (the distribution of the agent).
+dist_flags(){
+    if [[ -z "$SOURCE_DIST" ]]; then
+        core_dist_flags "$@"
+        return
+    fi
+    DIST_FLAGS=(--proto '=https' --proto-redir '=https' --noproxy '*')
+    DIST_PROXY="" DIST_HEADER=""
+    if [[ -n "$SOURCE_TOKEN" ]]; then
+        DIST_HEADER="Authorization: Bearer $SOURCE_TOKEN"
+        DIST_FLAGS+=(-K -)
+    fi
+}
+
+# download <url> <file> [curl flags…] — the core's, after source_probe for the base of
+# the source.
+download(){
+    [[ -z "$SOURCE_DIST" ]] || source_probe "$@"
+    core_download "$@"
+}
+
+# source_probe <url> <file> [curl flags…] — one request to the base of the source, the
+# redirect not followed, for the code it answers with: 401/403 — the key is not
+# accepted (or there is none), 404 — no such build there: a clear refusal instead of
+# rounds of retries. Anything else (302 to the signed link, no network) — the download
+# goes on and judges.
+source_probe(){
+    local url="$1" code
+    shift 2
+    code="$(with_dist_config curl -q -sS "$@" --connect-timeout 30 --max-time 60 \
+        -o /dev/null -w '%{http_code}' "$url" 2>/dev/null)" || code=""
+    case "$code" in
+        401|403)
+            [[ -z "$SOURCE_TOKEN" ]] \
+                || die "ключ источника $SOURCE_NAME не принят раздачей (HTTP $code): отозван или не тот — задайте источнику действующий ключ (cream source add $SOURCE_NAME … --auth-file <файл> --replace)"
+            die "у источника $SOURCE_NAME нет ключа, а раздача его требует (HTTP $code) — задайте ключ: cream source add $SOURCE_NAME … --auth-file <файл> --replace" ;;
+        404)
+            die "файла нет на раздаче источника $SOURCE_NAME (HTTP 404): $url — сборка не выложена или не одобрена в «Релизах» портала" ;;
+    esac
+}
+
 # hook-install | hook-upgrade: the binary by the scope: install keys (cream
 # puts them into the environment), directories, path units. Never registers
 # and never starts the agent. A new binary on a running machine —
 # try-restart; an upgrade without one — render and reload.
+#
+# Where the tarball comes from (5.0.0):
+#   - the binary is in place, no source (TELEPORT_DIST, TELEPORT_MIRROR,
+#     TELEPORT_TARBALL) and no sum: nothing is downloaded or restarted. The pin of
+#     the catalog is for the first install only — an upgrade of the extension never
+#     moves a running Teleport past the version the portal assigns (and is offline);
+#   - the first install without a source (Р9 of the plan of Stvor 2026-11-23): the base
+#     and the key of the cream source (source_dist, an image build), else the
+#     distribution of the bound agent with its token (robots with an older agent),
+#     with the tag and the sum of the catalog pin; neither — a refusal, never the CDN;
+#   - explicit TELEPORT_DIST, TELEPORT_MIRROR, TELEPORT_TARBALL win over the source;
+#     the key of the source never goes to another base;
+#   - TELEPORT_DIST without TELEPORT_TAG/TELEPORT_SHA256 at the first install: the
+#     tag and the sum of the pin; set ones win;
+#   - the CDN — only TELEPORT_MIRROR=https://cdn.teleport.dev.
+# An empty TELEPORT_VERSION: the installed one; nothing installed — the pin's.
 hook_install(){
-    local mode="$1" version="${TELEPORT_VERSION:-$TELEPORT_DEFAULT_VERSION}" sha="${TELEPORT_SHA256:-}"
+    local mode="$1" version="${TELEPORT_VERSION:-}" sha="${TELEPORT_SHA256:-}"
     local mirror="${TELEPORT_MIRROR:-}" tarball="${TELEPORT_TARBALL:-}" dpkg_arch arch prev changed=0
     local dist="${TELEPORT_DIST:-}" tag="${TELEPORT_TAG:-}"
     need_root
-    [[ "$version" =~ $RE_VERSION ]] || die "TELEPORT_VERSION='$version': ожидали X.Y.Z"
+    [[ -z "$version" || "$version" =~ $RE_VERSION ]] || die "TELEPORT_VERSION='$version': ожидали X.Y.Z"
     [[ -z "$sha" || "$sha" =~ ^[0-9a-f]{64}$ ]] || die "TELEPORT_SHA256: ожидали 64 hex"
-    check_source "$version" "$sha" "$mirror" "$tarball" "$dist" "$tag"
     # In a build a registration would make every copy of the image one node.
     if [[ "${CREAM_PHASE:-live}" == build ]] && joined; then
         die "в /var/lib/teleport уже есть регистрация — образ стал бы одной нодой на все копии"
     fi
+
+    prev="$(version_of_agent)"
+    # The binary is in place and no source is set: before the source, the pin and the
+    # agent are even looked at.
+    if [[ -n "$prev" && -z "$dist$mirror$tarball" ]]; then
+        version="${version:-$prev}"
+        check_source "$version" "$sha" "" "" "" "$tag"
+        install -d -m 0755 "$ETC" "$APPS_DIR" "$CMD_LABELS_DIR" || die "не создать каталоги $ETC"
+        install -d -m 0700 "$STATE" || die "не создать $STATE"
+        if [[ -z "$sha" ]]; then
+            log "Teleport $prev уже установлен — источника нет, бинарь не трогаю (пин каталога — только для первой установки)"
+            [[ "$version" == "$prev" ]] || warn "в настройках TELEPORT_VERSION=$version, стоит $prev: без источника версия не меняется — задайте TELEPORT_DIST с TELEPORT_TAG и TELEPORT_SHA256 или TELEPORT_MIRROR"
+        elif binary_current "$version" "$sha"; then
+            log "Teleport $version уже установлен"
+        else
+            die "Teleport $version с TELEPORT_SHA256=${sha:0:12}… не стоит, а источника нет — задайте TELEPORT_DIST с TELEPORT_TAG, TELEPORT_MIRROR или TELEPORT_TARBALL"
+        fi
+        hook_units "$mode" 0 "$prev" "$version"
+        return 0
+    fi
+
     dpkg_arch="$(dpkg --print-architecture)" || die "dpkg --print-architecture не ответил"
-    arch="$(teleport_arch "$dpkg_arch")" || die "архитектура $dpkg_arch не поддерживается"
+    arch="$(teleport_arch "$dpkg_arch")" || die "архитектура $dpkg_arch не поддерживается: сборки форка для неё нет"
+    [[ "${mirror%/}" == "$CDN" ]] && mirror=""
+    if [[ -z "$prev" && -z "${TELEPORT_MIRROR:-}$tarball" ]]; then
+        # The first install from a portal: the base set, the source's or the agent's; the pin.
+        if [[ -n "$dist" ]]; then
+            [[ -z "${CREAM_SOURCE_DIST:-}" ]] || log "база источника cream не используется: задан TELEPORT_DIST"
+        elif source_dist; then
+            dist="$SOURCE_DIST"
+            if [[ -n "$SOURCE_TOKEN" ]]; then
+                log "раздача источника $SOURCE_NAME, с ключом источника"
+            else
+                log "раздача источника $SOURCE_NAME, без ключа"
+            fi
+        else
+            dist="$(agent_dist)" \
+                || die "источника нет и агент Stvor не привязан — укажите TELEPORT_DIST (раздача Stvor) или TELEPORT_MIRROR"
+            log "раздача портала привязанного агента: $dist"
+        fi
+        fork_pin "$arch"
+        if [[ -z "$tag" ]]; then
+            [[ -z "$version" || "$version" == "$PIN_VERSION" ]] \
+                || die "TELEPORT_VERSION=$version без TELEPORT_TAG: в пине каталога $PIN_VERSION — для другой версии задайте TELEPORT_TAG и TELEPORT_SHA256"
+            tag="$PIN_TAG"
+        fi
+        [[ -z "$version" && "$tag" =~ $RE_TAG ]] && version="${BASH_REMATCH[1]}"
+        [[ -n "$sha" || "$tag" != "$PIN_TAG" ]] || sha="$PIN_SHA256"
+    elif [[ -z "$version" ]]; then
+        if [[ -n "$prev" ]]; then
+            version="$prev"
+        else
+            fork_pin "$arch"
+            version="$PIN_VERSION"
+        fi
+    fi
+    check_source "$version" "$sha" "$mirror" "$tarball" "$dist" "$tag"
 
     install -d -m 0755 "$ETC" "$APPS_DIR" "$CMD_LABELS_DIR" || die "не создать каталоги $ETC"
     install -d -m 0700 "$STATE" || die "не создать $STATE"
 
-    prev="$(version_of_agent)"
     if binary_current "$version" "$sha"; then
         log "Teleport $version уже установлен"
         pin_tag_current "$tag" || write_installed_pin "$version" "$sha" "$tag"
@@ -483,7 +684,14 @@ hook_install(){
         write_installed_pin "$version" "$FETCH_SHA" "$tag"
         changed=1
     fi
+    hook_units "$mode" "$changed" "$prev" "$version"
+}
 
+# hook_units <mode> <changed> <prev> <version>: daemon-reload and the path units; a
+# new binary on a running machine — try-restart; an upgrade without one — render
+# and reload (never a restart).
+hook_units(){
+    local mode="$1" changed="$2" prev="$3" version="$4"
     if has_systemd; then
         systemctl daemon-reload >/dev/null 2>&1 || warn "daemon-reload не удался"
         systemctl enable --now "${PATH_UNITS[@]}" >/dev/null 2>&1 || warn "${PATH_UNITS[*]} не включены"

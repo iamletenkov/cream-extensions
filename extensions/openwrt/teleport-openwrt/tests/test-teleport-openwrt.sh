@@ -187,9 +187,17 @@ cmp_out="$(python3 - "$SRC/extension.yaml" "$DEB/extension.yaml" <<'PY'
 import sys, yaml
 o = yaml.safe_load(open(sys.argv[1])); d = yaml.safe_load(open(sys.argv[2]))
 bad = []
-ok = lambda k, v: (k, {x: v.get(x) for x in ("type", "default", "empty", "readonly", "scope", "secret")})
+# TELEPORT_VERSION parts on purpose: debian/teleport 5.0.0 has no default (the fork
+# pin of the catalog at the first install), teleport-openwrt keeps 18.10.0.
+def ok(k, v):
+    fields = ("type", "readonly", "scope", "secret") if k == "TELEPORT_VERSION" else \
+        ("type", "default", "empty", "readonly", "scope", "secret")
+    return (k, {x: v.get(x) for x in fields})
 if [ok(k, v) for k, v in o["config"]["keys"].items()] != [ok(k, v) for k, v in d["config"]["keys"].items()]:
     bad.append("config.keys")
+ov, dv = o["config"]["keys"]["TELEPORT_VERSION"], d["config"]["keys"]["TELEPORT_VERSION"]
+if (ov.get("default"), ov.get("empty")) != ("18.10.0", None): bad.append("TELEPORT_VERSION.openwrt")
+if (dv.get("default"), dv.get("empty")) != ("", True): bad.append("TELEPORT_VERSION.debian")
 if list(o["actions"]) != list(d["actions"]):
     bad.append("actions")
 for a in o["actions"]:
