@@ -1,8 +1,10 @@
 schema: cream/v1
 name: teleport
-version: 5.0.0
+version: 5.1.0
+# 5.1.0: пин форка — v18.11.1-stvor.6 (суммы linux-amd64/arm64 из его SHA256SUMS); та же X.Y.Z,
+#        другая сумма — install/upgrade ставят тарбол заново (installed-pin, см. 4.2.1).
 # 5.0.0: Teleport ставится из сборки Створа, не с cdn.teleport.dev. Пин форка каталога —
-#        files/fork-pin.env (v18.11.1-stvor.4, суммы linux-amd64/arm64 из SHA256SUMS выпуска
+#        files/fork-pin.env (v18.11.1-stvor.6, суммы linux-amd64/arm64 из SHA256SUMS выпуска
 #        форка). Первая установка без явного источника — база и ключ источника cream
 #        (cream 1.6.0: CREAM_SOURCE_DIST, CREAM_SOURCE_TOKEN — сборка образа), иначе раздача
 #        портала привязанного stvor-agent (url= из /etc/stvor-agent/token, база

@@ -1237,15 +1237,15 @@ eq "tarball+новый тег: pin переписан" "TELEPORT_VERSION=18.10.0
 
 echo "== 5.0.0: пин форка каталога =="
 # The pin of the catalog: the fork build of Stvor, sums from SHA256SUMS of the release
-# iamletenkov/teleport-oidc v18.11.1-stvor.4 (arm64 066471… is the vanilla 18.11.1 — not this).
+# iamletenkov/teleport-oidc v18.11.1-stvor.6 (arm64 066471… is the vanilla 18.11.1 — not this).
 PIN_FILE="$EXT/files/fork-pin.env"
 eq "пин: версия" 18.11.1 "$(field TELEPORT_VERSION "$PIN_FILE")"
-eq "пин: тег форка" v18.11.1-stvor.4 "$(field TELEPORT_TAG "$PIN_FILE")"
-eq "пин: сумма amd64" 15e261a09b4591bf314d7dabe01926306fd6cf45205bcfdedf0448ddbe9b092b "$(field TELEPORT_SHA256_AMD64 "$PIN_FILE")"
-eq "пин: сумма arm64" dc0e9dfedc94b601bc10b01e118841a8e78c5ea70e0658333204ab81779beaa5 "$(field TELEPORT_SHA256_ARM64 "$PIN_FILE")"
+eq "пин: тег форка" v18.11.1-stvor.6 "$(field TELEPORT_TAG "$PIN_FILE")"
+eq "пин: сумма amd64" 05f1f1c77252f0cb5e8b25648e81c1506013d53571587a7d2f994ffb9e55ef0b "$(field TELEPORT_SHA256_AMD64 "$PIN_FILE")"
+eq "пин: сумма arm64" be0dbc27e7c17a72c69c724dae1369c62606a235bf29e10392eaa60fb5723072 "$(field TELEPORT_SHA256_ARM64 "$PIN_FILE")"
 eq "пин: только эти четыре строки" "TELEPORT_SHA256_AMD64|TELEPORT_SHA256_ARM64|TELEPORT_TAG|TELEPORT_VERSION" \
     "$(grep -vE '^(#|$)' "$PIN_FILE" | cut -d= -f1 | LC_ALL=C sort | paste -sd'|')"
-check "манифест: версия 5.0.0" grep -qx 'version: 5.0.0' "$EXT/extension.yaml"
+check "манифест: версия 5.1.0" grep -qx 'version: 5.1.0' "$EXT/extension.yaml"
 check "манифест: TELEPORT_VERSION без версии по умолчанию" \
     grep -qE '^    TELEPORT_VERSION: \{.*default: "", empty: true' "$EXT/extension.yaml"
 
