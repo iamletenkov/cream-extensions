@@ -27,7 +27,8 @@
 #             machine-id, state, tokens, domain, last-good.json — Р4 revised 2026-10-23).
 schema: cream/v1
 name: stvor-agent-openwrt
-version: 1.8.0
+version: 1.8.1
+# 1.8.1: пин tar.gz stvor-agent 5.15.0.
 # 1.8.0: запасного источника — релиза GitHub — больше нет (как debian/stvor-agent 4.8.0): без
 #        STVOR_AGENT_TARBALL, STVOR_AGENT_DIST и STVOR_AGENT_MIRROR — отказ до сети и до снятия
 #        пина. Агент стоит, а версия и источник не заданы — остаётся прежняя пара, без сети.
