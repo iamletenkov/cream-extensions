@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.36.1](https://github.com/iamletenkov/cream-extensions/compare/v5.36.0...v5.36.1) (2026-12-05)
+
+
+### Исправлено
+
+* **desktop:** без затемнения DPMS остаётся включённым с нулевыми таймаутами ([#190](https://github.com/iamletenkov/cream-extensions/issues/190)) ([8410ffd](https://github.com/iamletenkov/cream-extensions/commit/8410ffd4e8337bacd0248ec776166578395ce46e))
+
 ## [5.36.0](https://github.com/iamletenkov/cream-extensions/compare/v5.35.0...v5.36.0) (2026-12-03)
 
 
