@@ -241,3 +241,11 @@ initialize the NVIDIA graphics device», AGX Orin 2026-09-14), а `systemd --use
 `DESKTOP_AUTOLOGIN=1` создаёт `/etc/lightdm/lightdm.conf.d/90-cream-desktop-autologin.conf`.
 Пакетный слой не меняется. `0` задаёт явно пустой `autologin-user`, пустой ключ и
 remove снимают созданный файл; посторонние добавленные настройки сохраняются.
+
+### DPMS без таймаутов вместо выключенного DPMS (2.0.2)
+
+С 2.0.2 `DESKTOP_DISABLE_SCREEN_BLANK=1` пишет в `/etc/X11/Xsession.d/90-desktop-disable-dpms`
+`xset +dpms; xset dpms 0 0 0` вместо `xset -dpms`: экран так же не гаснет, но mutter
+(GNOME на X11) видит питание экрана. С выключенным DPMS у него `PowerSaveMode` −1, и он
+выключает встроенный тачскрин (`libinput Send Events Mode Enabled` 1, 0) — тап не работает.
+Замер — демо-NUC с панелью DSI и тачем Goodix, Ubuntu 24.04, GNOME 46.

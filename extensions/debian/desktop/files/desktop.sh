@@ -562,11 +562,15 @@ EOF
         if [[ -f "$DCONF_PROFILE/gdm" ]]; then
             dconf_write "$DCONF_GDM_BLANK" < <(blank_keyfile)
         fi
-        # The X level — for any Xorg session, xfce and lxde included.
+        # The X level — for any Xorg session, xfce and lxde included. DPMS stays
+        # on with zero timeouts: with DPMS off mutter (GNOME on X11) sees no
+        # power state (PowerSaveMode -1) and disables the built-in touchscreen.
         write_if_changed "$XSESSION_BLANK" <<'EOF' || true
 # Written by the cream extension desktop (DESKTOP_DISABLE_SCREEN_BLANK=1).
+# DPMS on with zero timeouts: the screen never blanks, and mutter keeps the
+# touchscreen enabled (with DPMS off it sees no power state and disables it).
 if command -v xset >/dev/null 2>&1; then
-    xset s off; xset s noblank; xset -dpms
+    xset s off; xset s noblank; xset +dpms; xset dpms 0 0 0
 fi
 EOF
         if [[ -d "$XFCONF_DIR" || -x "$R/usr/bin/xfce4-power-manager" ]]; then

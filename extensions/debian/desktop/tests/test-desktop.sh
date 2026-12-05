@@ -106,7 +106,7 @@ all_on='DESKTOP_AUTOLOGIN=1 DESKTOP_DISABLE_SCREEN_LOCK=1 DESKTOP_DISABLE_SCREEN
 echo "== манифест и раскладка =="
 eq "schema" cream/v1 "$(mf 'm["schema"]')"
 eq "name" desktop "$(mf 'm["name"]')"
-eq "версия 2.0.1 (автологин Xubuntu)" 2.0.1 "$(mf 'm["version"]')"
+eq "версия 2.0.2 (DPMS без таймаутов, тач в GNOME на X11)" 2.0.2 "$(mf 'm["version"]')"
 eq "cream >=1.2.0 (every_boot, спека cream §10.9)" ">=1.2.0" "$(mf 'm["cream"]')"
 eq "configure на каждой загрузке (аудит 2026-10-21)" True "$(mf 'm["hooks"]["configure"].get("every_boot")')"
 eq "live: yes" yes "$(mf 'm["targets"]["live"]')"
@@ -167,7 +167,10 @@ check "dconf: затемнение" grep -qx 'idle-delay=uint32 0' "$BLANKF"
 check "dconf: locks затемнения" grep -qx '/org/gnome/desktop/session/idle-delay' "$BLANKL"
 check "dconf: экран входа gdm" cmp -s "$BLANKF" "$GDMBLANK"
 check "профиль user над system-db:local" grep -qx 'system-db:local' "$ROOT/etc/dconf/profile/user"
-check "X: DPMS выключен" grep -q 'xset -dpms' "$XSESS"
+check "X: DPMS без таймаутов" grep -q 'xset +dpms; xset dpms 0 0 0' "$XSESS"
+# mutter (GNOME на X11) при выключенном DPMS не знает питания экрана (PowerSaveMode -1)
+# и выключает встроенный тачскрин — DPMS не выключаем, а обнуляем таймауты.
+check_not "X: DPMS не выключен" grep -q 'xset -dpms' "$XSESS"
 check "dconf update позван" ht_called '^dconf update'
 check_not "загрузка: менеджер входа не перезапускается" ht_called '^systemctl .*restart'
 check_not "загрузка: ожидания нет, пользователь уже есть" ht_called '^sleep'
