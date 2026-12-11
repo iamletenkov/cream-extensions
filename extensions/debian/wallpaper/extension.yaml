@@ -26,7 +26,7 @@
 #        (every-boot-not-needed, audit 2026-10-21) — only its comments.
 schema: cream/v1
 name: wallpaper
-version: 3.1.0
+version: 3.2.0
 # 3.0.4: чужой канал Xfce — отказ до записей вместо успешного пропуска (#144).
 summary: Обои рабочего стола — системное умолчание GNOME (dconf), Xfce (xfconf) и LXDE (pcmanfm) из картинок расширения
 cream: ">=1.1.1"

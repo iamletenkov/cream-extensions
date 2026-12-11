@@ -86,7 +86,7 @@ LightDM он разный, а под самим LightDM зависит от ег
 | `system-monitor` | `btop` | `btop` из apt или статическая сборка релиза по sha256 |
 | `cloud-growroot` | `cloud-growroot` | модули cloud-init `growpart` и `resizefs` в `cloud.cfg` |
 | `cloud-user-desktop` | `cloud-user-desktop` | вендорский рабочий стол: удаление вендорской учётки, ручки `desktop` для пользователя cloud-init |
-| `wallpaper` | `wallpaper` | системное умолчание обоев GNOME (dconf), Xfce (xfconf), LXDE (pcmanfm) |
+| `wallpaper` | `wallpaper` | системное умолчание обоев GNOME (dconf), Xfce (xfconf), LXDE (pcmanfm); три [картинки CYBERDST 1920×1080](../../extensions/debian/wallpaper/README.md#доступные-обои), выбор через `WALLPAPER_IMAGE` |
 | `yq` | `yq` | статический `mikefarah/yq` в `/usr/local/bin` по пину версии и sha256 |
 | `stvor-agent` | `stvor-agent` | пакет `stvor-agent` по пину версии и sha256 своей архитектуры (`files/pin.env`) |
 | `stvor-agent` | `stvor-agent-openwrt` | агент на OpenWrt: tar.gz `stvor-agent` по пину версии и sha256 своей архитектуры (`files/pin.env`), службы procd |

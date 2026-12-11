@@ -66,7 +66,7 @@ ini_get() { awk -F= -v s="$2" -v k="$3" '/^\[/{c=($0=="["s"]")} c && $1==k {prin
 echo "== манифест =="
 mf() { python3 -c 'import sys, yaml; m = yaml.safe_load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$EXT/extension.yaml" "$1"; }
 eq "schema" cream/v1 "$(mf 'm["schema"]')"
-eq "версия 3.1.0" 3.1.0 "$(mf 'm["version"]')"
+eq "версия 3.2.0" 3.2.0 "$(mf 'm["version"]')"
 eq "configure по отметке — every_boot нет (аудит 2026-10-21)" None "$(mf 'm["hooks"]["configure"].get("every_boot")')"
 check "исключение every-boot в хуке" grep -q "^# cream-lint: every-boot-not-needed " "$EXT/hooks/configure"
 eq "cream >= 1.1.1 (стадия cloud-user, Р14)" '>=1.1.1' "$(mf 'm["cream"]')"
@@ -237,6 +237,23 @@ cp "$HT_EXT/images/dst_1080.jpg" "$HT_EXT/images/other-1.png"
 ht_hook configure WALLPAPER_IMAGE=other-1.png; eq "своя картинка из images/ — 0" 0 "$?"
 eq "picture-uri — своя картинка" "'file:///opt/cream/ext/wallpaper/images/other-1.png'" \
     "$(ini_get "$KF" org/gnome/desktop/background picture-uri)"
+
+echo "== configure: переключение встроенных обоев и возврат к исходным =="
+fresh gnome xfce lxde
+mkdir -p "$ROOT/etc/xdg/pcmanfm-qt"
+for name in cyberdst-ai-servers-1920x1080.jpg cyberdst-robot-fleet-1920x1080.jpg dst_1080.jpg; do
+    image="/opt/cream/ext/wallpaper/images/$name"
+    ht_hook install WALLPAPER_IMAGE="$name"; eq "$name: install — 0" 0 "$?"
+    ht_hook configure WALLPAPER_IMAGE="$name"; eq "$name: configure — 0" 0 "$?"
+    eq "$name: GNOME" "'file://$image'" "$(ini_get "$KF" org/gnome/desktop/background picture-uri)"
+    eq "$name: GNOME dark" "'file://$image'" "$(ini_get "$KF" org/gnome/desktop/background picture-uri-dark)"
+    eq "$name: Xfce ×4" 4 "$(grep -c "name=\"image-path\" type=\"string\" value=\"$image\"" "$XF")"
+    check "$name: XDG-слой Xfce совпадает" cmp -s "$XF" \
+        "$ROOT/etc/xdg/cream-wallpaper/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml"
+    eq "$name: LXDE" "$image" "$(ini_get "$PC" desktop wallpaper)"
+    eq "$name: LXQt" "$image" "$(ini_get "$ROOT/etc/xdg/cream-wallpaper/pcmanfm-qt/lxqt/settings.conf" Desktop Wallpaper)"
+done
+check "переключение не меняет дом пользователя" home_empty
 
 echo "== configure: режим вне набора — отказ =="
 for bad in 'zoom; rm -rf /' 'tile' 'ZOOM' ''; do
