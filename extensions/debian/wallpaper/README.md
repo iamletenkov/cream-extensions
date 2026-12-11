@@ -73,6 +73,28 @@ wallpaper-свойств — только с явным `WALLPAPER_OVERRIDE_USER
 Без файла install/configure отказывают. `zoom`, `scaled`, `centered`, `stretched`,
 `spanned`, `wallpaper` соответствуют режимам DE; LXQt для spanned использует stretch.
 
+## Доступные обои
+
+В расширение входят три JPG-картинки CYBERDST / ДСТ КиберТех, каждая 1920×1080:
+
+| Файл для `WALLPAPER_IMAGE` | Сюжет |
+|---|---|
+| [`dst_1080.jpg`](images/dst_1080.jpg) | исходные обои с роботизированным бульдозером; умолчание |
+| [`cyberdst-ai-servers-1920x1080.jpg`](images/cyberdst-ai-servers-1920x1080.jpg) | серверная ИИ с цифровыми двойниками техники |
+| [`cyberdst-robot-fleet-1920x1080.jpg`](images/cyberdst-robot-fleet-1920x1080.jpg) | автономный самосвал, бульдозер и экскаватор в карьере |
+
+После обновления расширения картинки переключаются существующим параметром:
+
+```bash
+sudo cream set wallpaper WALLPAPER_IMAGE=cyberdst-ai-servers-1920x1080.jpg
+sudo cream set wallpaper WALLPAPER_IMAGE=cyberdst-robot-fleet-1920x1080.jpg
+# Вернуться к исходным обоям:
+sudo cream set wallpaper WALLPAPER_IMAGE=dst_1080.jpg
+```
+
+При `WALLPAPER_OVERRIDE_USER=1` перед сменой завершите графические сеансы.
+Для X11 результат виден после следующего входа, как и при первоначальной настройке.
+
 ## Установка
 
 Сначала завершите графические сеансы пользователей, чьи настройки меняются.
