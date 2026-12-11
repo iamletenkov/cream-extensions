@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.37.0](https://github.com/iamletenkov/cream-extensions/compare/v5.36.1...v5.37.0) (2026-12-11)
+
+
+### Добавлено
+
+* **stvor-agent:** пин агента 5.16.0 ([#192](https://github.com/iamletenkov/cream-extensions/issues/192)) ([60ef486](https://github.com/iamletenkov/cream-extensions/commit/60ef486448d1eb45f74d33b914b2afdf85e34b69))
+* **wallpaper:** добавить обои CYBERDST с ИИ и парком техники ([afce29f](https://github.com/iamletenkov/cream-extensions/commit/afce29f3459f95fb9885e29907e57fdc10518027))
+
 ## [5.36.1](https://github.com/iamletenkov/cream-extensions/compare/v5.36.0...v5.36.1) (2026-12-05)
 
 
