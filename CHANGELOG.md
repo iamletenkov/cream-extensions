@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.38.0](https://github.com/iamletenkov/cream-extensions/compare/v5.37.0...v5.38.0) (2026-12-12)
+
+
+### Добавлено
+
+* **stvor-agent:** пин агента 5.18.0 ([#196](https://github.com/iamletenkov/cream-extensions/issues/196)) ([a83f6b6](https://github.com/iamletenkov/cream-extensions/commit/a83f6b64df578fbac14910b1421f58954d16e674))
+
 ## [5.37.0](https://github.com/iamletenkov/cream-extensions/compare/v5.36.1...v5.37.0) (2026-12-11)
 
 
