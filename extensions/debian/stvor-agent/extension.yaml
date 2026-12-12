@@ -5,7 +5,8 @@
 # file goes away on `cream remove stvor-agent`).
 schema: cream/v1
 name: stvor-agent
-version: 4.8.2
+version: 4.8.3
+# 4.8.3: пин пакета stvor-agent 5.17.0.
 # 4.8.2: пин пакета stvor-agent 5.16.0.
 # 4.8.1: пин пакета stvor-agent 5.15.0.
 # 4.8.0: запасного источника — релиза GitHub — больше нет (решение владельца 2026-12-02, всё
