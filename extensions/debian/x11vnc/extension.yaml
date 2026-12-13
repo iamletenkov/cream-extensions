@@ -32,7 +32,8 @@
 #        otherwise skips it by the configure mark; audit 2026-10-21).
 schema: cream/v1
 name: x11vnc
-version: 6.0.3
+version: 6.0.4
+# 6.0.4: explicit Unix transport for X11 probes on Debian 13.
 # 6.0.3: its copy of
 #        lib/x-session.sh: an Xorg of root under the user's x11 session on seat0
 #        (GDM through Xorg.wrap: Jetson L4T, no KMS) is found — a descendant of

@@ -47,12 +47,12 @@
 #       fds — only by fds: no cookie for a fake server on a free :0, a taken
 #       abstract name, or a root Xorg of another console session).
 #       A display of either fallback counts only when USER's own authority
-#       opens it over unix:N (no TCP fallback) and it has access control
+#       opens it over unix/:N (no TCP fallback) and it has access control
 #       (_xs_confirm). The path taken goes to stderr. 0 — printed; 1 — none
 #       (yet); 2 — USER's seat0 session is Wayland (no display is looked for:
 #       it cannot be captured).
 #   xs_find_authority USER DISPLAY
-#       The first X authority that opens DISPLAY for USER (xdpyinfo on unix:N):
+#       The first X authority that opens DISPLAY for USER (xdpyinfo on unix/:N):
 #       ~/.Xauthority, /run/user/<uid>/gdm/Xauthority,
 #       /run/lightdm/<user>/xauthority, /tmp/xauth_* of SDDM (only a regular
 #       file of USER's uid, mode 0600 or narrower — _xs_private, ruling П27б),
@@ -534,7 +534,7 @@ _xs_served(){
 # may write — and /tmp/xauth_* of SDDM 0.20, only of his uid and 0600 or
 # narrower (_xs_private; never the -auth of some Xorg) — and the display has access control
 # (xhost): a server started with -ac opens with any authority, so it proves
-# nothing. No xhost — not confirmed. Both connect to unix:N, never :N: with no
+# nothing. No xhost — not confirmed. Both connect to unix/:N, never :N: with no
 # unix listener libxcb falls back to TCP 127.0.0.1:6000+N, an unprivileged
 # port anyone may hold, and would hand it the cookie. 0 — confirmed.
 _xs_confirm(){
@@ -557,14 +557,14 @@ _xs_confirm(){
             continue
         fi
         [[ -r "$c" ]] || continue
-        env XAUTHORITY="$c" xdpyinfo -display "unix$display" >/dev/null 2>&1 || continue
+        env XAUTHORITY="$c" xdpyinfo -display "unix/$display" >/dev/null 2>&1 || continue
         if ! command -v xhost >/dev/null 2>&1; then
             _xs_info "дисплей $display: нет xhost — контроль доступа не проверить, не принимаю"
             return 1
         fi
         # The whole output, then its first line: head would cut xhost with
         # SIGPIPE, and the caller's pipefail would read that as a failure.
-        ac="$(env XAUTHORITY="$c" DISPLAY="unix$display" LC_ALL=C xhost 2>/dev/null)" || ac=""
+        ac="$(env XAUTHORITY="$c" DISPLAY="unix/$display" LC_ALL=C xhost 2>/dev/null)" || ac=""
         ac="${ac%%$'\n'*}"
         if [[ "$ac" == "access control enabled"* ]]; then
             return 0
@@ -663,8 +663,8 @@ xs_find_authority(){
             _xs_private "$c" "$uid" || continue
         fi
         [[ -f "$c" && -r "$c" ]] || continue
-        # unix:N — no fallback to TCP 6000+N (see _xs_confirm).
-        if env XAUTHORITY="$c" xdpyinfo -display "unix$display" >/dev/null 2>&1; then
+        # unix/:N — no fallback to TCP 6000+N (see _xs_confirm).
+        if env XAUTHORITY="$c" xdpyinfo -display "unix/$display" >/dev/null 2>&1; then
             printf '%s\n' "$c"
             return 0
         fi

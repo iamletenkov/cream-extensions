@@ -40,7 +40,8 @@
 #        otherwise skips it by the configure mark; audit 2026-10-21).
 schema: cream/v1
 name: selkies
-version: 7.1.1
+version: 7.1.2
+# 7.1.2: explicit Unix transport for X11 probes on Debian 13.
 # 7.1.1: DISPLAY=unix/:N for Selkies, not :N — a client of :N (x11rb, libxcb)
 #        falls back to TCP 127.0.0.1:6000+N once the unix listeners of X<N> are
 #        gone; unix/:N is the unix socket only, and pixelflux, libxcb and the
