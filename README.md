@@ -60,7 +60,7 @@ RUN_COMMAND cream install --with-deps gnome x11vnc
 `tools/catalog-docs.sh` из манифестов; CI проверяет, что она не устарела.
 
 <!-- catalog:table -->
-Расширений — 50, библиотек — 4.
+Расширений — 51, библиотек — 4.
 
 | Расширение | Что делает | ОС | Архитектура | Параметры |
 |---|---|---|---|---|
@@ -95,6 +95,7 @@ RUN_COMMAND cream install --with-deps gnome x11vnc
 | [`lxde`](extensions/debian/lxde/README.md) | LXDE и менеджер входа lightdm — X-сервер и сессия для x11vnc, kiosk, selkies | Debian, Ubuntu | amd64, arm64 | — |
 | [`network-manager`](extensions/debian/network-manager/README.md) | NetworkManager и wpasupplicant в образе — чтобы Wi-Fi из манифеста устройства поднялся | Debian, Ubuntu | amd64, arm64 | — |
 | [`nocloud-cidata`](extensions/debian/nocloud-cidata/README.md) | cloud-init читает NoCloud-seed с раздела с меткой cidata | Debian, Ubuntu | amd64, arm64 | — |
+| [`nuc-display`](extensions/debian/nuc-display/README.md) | Встроенная панель NUC 800×1280 в GNOME и GDM, акселерометр BOSC0200 и тачскрин Goodix | Ubuntu =24.04 | amd64 | `NUC_DISPLAY_ROTATION`, `NUC_DISPLAY_SENSOR`, `NUC_DISPLAY_TOUCH` |
 | [`nvidia`](extensions/debian/nvidia/README.md) | Драйвер NVIDIA заданной ветки (по умолчанию 580, открытые модули) под ядра машины | Debian, Ubuntu | amd64 | `NVIDIA_DRIVER_VERSION`, `NVIDIA_KERNEL_MODULES`, `NVIDIA_SOURCE` |
 | [`nvidia-container-toolkit`](extensions/debian/nvidia-container-toolkit/README.md) | NVIDIA Container Toolkit для Docker — среда выполнения nvidia без смены default-runtime | Debian, Ubuntu | amd64 | `NVIDIA_CTK_VERSION` |
 | [`nvidia-jetpack`](extensions/debian/nvidia-jetpack/README.md) | Станция прошивки NVIDIA Jetson на amd64 — инструментарий L4T, NFS, binfmt aarch64, скрипты | Ubuntu, Debian | amd64 | — |
