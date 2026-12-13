@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=NUC display
+Exec=/bin/bash /opt/cream/ext/nuc-display/files/session.sh
+OnlyShowIn=GNOME;
+NoDisplay=true
+X-GNOME-Autostart-Phase=Applications

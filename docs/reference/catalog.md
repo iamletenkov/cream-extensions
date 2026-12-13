@@ -48,6 +48,7 @@
 | [`lxde`](../../extensions/debian/lxde/README.md) | ≥ 1.0.0 | `x11-server`, `display-manager`, `desktop-session` | — | [`desktop`](../../extensions/debian/desktop/README.md) | способность `desktop-session` | — | с `--accept-risk` |
 | [`network-manager`](../../extensions/debian/network-manager/README.md) | ≥ 1.0.0 | `network-manager` | — | [`apt-guard`](../../extensions/debian/apt-guard/README.md) | — | — | с `--accept-risk` |
 | [`nocloud-cidata`](../../extensions/debian/nocloud-cidata/README.md) | ≥ 1.0.0 | `nocloud-cidata-seed` | — | — | — | — | нет, только образ |
+| [`nuc-display`](../../extensions/debian/nuc-display/README.md) | ≥ 1.6.0 | — | — | [`gnome`](../../extensions/debian/gnome/README.md), [`desktop`](../../extensions/debian/desktop/README.md) | — | — | нет, только образ |
 | [`nvidia`](../../extensions/debian/nvidia/README.md) | ≥ 1.0.0 | `gpu-driver-nvidia` | — | — | — | — | с `--accept-risk` |
 | [`nvidia-container-toolkit`](../../extensions/debian/nvidia-container-toolkit/README.md) | ≥ 1.0.0 | `nvidia-container-runtime` | `container-runtime`, `gpu-driver-nvidia` | [`apt-guard`](../../extensions/debian/apt-guard/README.md) | — | — | с `--accept-risk` |
 | [`nvidia-jetpack`](../../extensions/debian/nvidia-jetpack/README.md) | ≥ 1.0.0 | `jetson-flash-station` | — | [`apt-guard`](../../extensions/debian/apt-guard/README.md) | — | — | с `--accept-risk` |

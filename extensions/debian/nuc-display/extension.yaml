@@ -1,0 +1,26 @@
+schema: cream/v1
+name: nuc-display
+version: 1.0.0
+summary: Встроенная панель NUC 800×1280 в GNOME и GDM, акселерометр BOSC0200 и тачскрин Goodix
+cream: ">=1.6.0"
+platform:
+  family: deb
+  arch: [amd64]
+  os: [{id: ubuntu, version: "=24.04"}]
+targets:
+  build: exec
+  live: "no"
+  live_note: "шаблоны GDM и новых пользователей устанавливаются при сборке образа NUC"
+depends:
+  - {name: gnome, version: ">=5.1.0 <6"}
+  - {name: desktop, version: ">=2.0.2 <3"}
+hooks:
+  install: {timeout: 10m}
+  remove: {}
+files:
+  - {src: files/nuc-display.desktop, dst: /etc/xdg/autostart/nuc-display.desktop, mode: "0644"}
+config:
+  keys:
+    NUC_DISPLAY_ROTATION: {type: "enum:right,left", scope: build, default: "right", description: "поворот DSI-1 при входе"}
+    NUC_DISPLAY_SENSOR: {type: bool, scope: build, default: "1", description: "применить матрицу осей BOSC0200 для BIOS ANP09_INTEL001"}
+    NUC_DISPLAY_TOUCH: {type: bool, scope: build, default: "1", description: "при входе включать события Goodix"}

@@ -50,6 +50,8 @@
 | [STATUS.md](STATUS.md) | состояние работ: что сделано, что дальше, что сломано |
 | [adr/README.md](adr/README.md) | индекс архитектурных решений; шаблон — [adr/0000-template.md](adr/0000-template.md) |
 | [history/README.md](history/README.md) | история каталога: переход с формата bisquite на `cream/v1` |
+| [specs/2026-12-13-nuc-display.md](specs/2026-12-13-nuc-display.md) | Профиль встроенной панели NUC для GNOME |
+| [plans/2026-12-13-nuc-display.md](plans/2026-12-13-nuc-display.md) | План и проверки nuc-display |
 | [specs/2026-11-12-existing-desktop.md](specs/2026-11-12-existing-desktop.md) | спека: удалённый стол (selkies, x11vnc, vino-vnc, kiosk, wallpaper) на готовом столе и DM не из cream — `existing-desktop`, `desktop` 2.0.0, `gdm-xorg` |
 | [plans/2026-11-12-existing-desktop.md](plans/2026-11-12-existing-desktop.md) | план по спеке existing-desktop: 21 задача в 5 волнах, рулинги П1–П11, приёмка P1–P7 на ВМ |
 | [plans/2026-10-19-cream-v1-migration.md](plans/2026-10-19-cream-v1-migration.md) | план перевода каталога на cream/v1: 29 задач в 10 волнах, выпуск 5.0.0 (закрыт) |

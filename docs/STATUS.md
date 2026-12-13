@@ -5,7 +5,8 @@
 `extensions/openwrt` (`amneziawg`, `podkop`, `luci-apps`), следующий минор каталога.
 
 ## Сделано
-- 54 расширения (из них 4 библиотеки) — cream/v1, из них 5 семейства `openwrt` (`make test-openwrt`
+- nuc-display настраивает панель DSI-1, датчик и Goodix при сборке Ubuntu 24.04 для NUC.
+- 55 расширений (из них 4 библиотеки) — cream/v1, из них 5 семейства `openwrt` (`make test-openwrt`
   на корневой ФС openwrt-builder v0.3.1, CI-job `test-openwrt`); 14 с `every_boot` (`amneziawg` — стадия
   `system` после `S47wrt.cloudinit`, восстанавливает стёртый интерфейс) и `cream: ">=1.2.0"`;
   `cream check` по каталогу и правило `every-boot` ошибкой — в CI.
