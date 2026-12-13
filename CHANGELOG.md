@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.39.0](https://github.com/iamletenkov/cream-extensions/compare/v5.38.1...v5.39.0) (2026-12-13)
+
+
+### Добавлено
+
+* **nuc-display:** настроить встроенную панель NUC для GNOME ([#200](https://github.com/iamletenkov/cream-extensions/issues/200)) ([907e8ff](https://github.com/iamletenkov/cream-extensions/commit/907e8ffe7d653bcad990f9a35f0877cb7534a6a7))
+
 ## [5.38.1](https://github.com/iamletenkov/cream-extensions/compare/v5.38.0...v5.38.1) (2026-12-13)
 
 
