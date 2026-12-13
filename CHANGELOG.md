@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.38.1](https://github.com/iamletenkov/cream-extensions/compare/v5.38.0...v5.38.1) (2026-12-13)
+
+
+### Исправлено
+
+* **selkies:** открывать дисплей X11 через unix/:N на Debian 13 ([#198](https://github.com/iamletenkov/cream-extensions/issues/198)) ([9170e45](https://github.com/iamletenkov/cream-extensions/commit/9170e45926a5d60a381fb359a062f5239f232628))
+
 ## [5.38.0](https://github.com/iamletenkov/cream-extensions/compare/v5.37.0...v5.38.0) (2026-12-12)
 
 
