@@ -68,8 +68,9 @@ EOF
 #!/usr/bin/env bash
 echo "${XAUTHORITY:-} $*" >> "$FAKE/xdpyinfo.log"
 [[ "$1" == -display ]] || exit 1
-# unix:N and :N open the same fake display; the log tells which was asked.
-d="${2#unix}"
+# Debian 13 accepts unix/:N but rejects unix:N. Also forbid plain :N (TCP fallback).
+[[ "$2" == unix/:* ]] || exit 1
+d="${2#unix/}"
 [[ -f "$FAKE/x.$d" && "$(cat "$FAKE/x.$d")" == "${XAUTHORITY:-}" ]]
 EOF
     # The access control of a display as xhost prints it: enabled, unless
@@ -77,7 +78,8 @@ EOF
     cat > "$ROOT/bin/xhost" <<'EOF'
 #!/usr/bin/env bash
 echo "${XAUTHORITY:-} ${DISPLAY:-}" >> "$FAKE/xhost.log"
-d="${DISPLAY:-}"; d="${d#unix}"
+[[ "${DISPLAY:-}" == unix/:* ]] || exit 1
+d="${DISPLAY#unix/}"
 [[ $# -eq 0 && -f "$FAKE/x.$d" && "$(cat "$FAKE/x.$d")" == "${XAUTHORITY:-}" ]] || exit 1
 if [[ -e "$FAKE/noac.$d" ]]; then
     echo "access control disabled, clients can connect from any host"
@@ -206,8 +208,8 @@ xsrv(){
     xsock "$2" "$(( $2 * 100 + $1 * 2 ))" "/tmp/.X11-unix/X$1"
     xsock "$2" "$(( $2 * 100 + $1 * 2 + 1 ))" "@/tmp/.X11-unix/X$1"
 }
-# xshown <display>: the calls of xdpyinfo on <display>, any form (:N, unix:N).
-xshown(){ grep -E -- "-display (unix)?$1\$" "$FAKE/xdpyinfo.log" 2>/dev/null; }
+# xshown <display>: count attempts even if a broken client used the wrong form.
+xshown(){ grep -E -- "-display (unix/?)?$1\$" "$FAKE/xdpyinfo.log" 2>/dev/null; }
 # xsock <pid> <inode> <path>: a listening unix socket of <pid> at <path>.
 xsock(){
     mkdir -p "$ROOT/proc/$1/fd" "$ROOT/proc/net"
@@ -295,11 +297,11 @@ eq "дисплей из Xorg пользователя" ":1" "$OUT"
 has "путь назван — Xorg" "Xorg" "$ERR"
 has "путь назван — argv" "argv" "$ERR"
 has "Xorg ищется по uid пользователя" "-u $ME -x Xorg" "$(cat "$FAKE/pgrep.log")"
-# unix:N — libxcb does not fall back to TCP 127.0.0.1:6000+N, where anyone
+# unix/:N — libxcb does not fall back to TCP 127.0.0.1:6000+N, where anyone
 # may listen, when the unix socket is gone.
-has "подтверждение authority — по unix:1" "-display unix:1" "$(cat "$FAKE/xdpyinfo.log")"
+has "подтверждение authority — по unix/:1" "-display unix/:1" "$(cat "$FAKE/xdpyinfo.log")"
 eq "xdpyinfo без :N (TCP-откат)" "" "$(grep -E -- '-display :' "$FAKE/xdpyinfo.log")"
-has "xhost — DISPLAY=unix:1" " unix:1" "$(cat "$FAKE/xhost.log")"
+has "xhost — DISPLAY=unix/:1" " unix/:1" "$(cat "$FAKE/xhost.log")"
 eq "xhost без :N" "" "$(grep -E ' :[0-9]' "$FAKE/xhost.log")"
 
 echo "== :N не первым аргументом =="
@@ -634,7 +636,7 @@ has "путь назван — Xorg root" "Xorg $XPID (root)" "$ERR"
 has "путь назван — сеанс" "c2" "$ERR"
 has "Leader спрошен у logind" "show-session -p Leader -- c2" "$(cat "$FAKE/loginctl.log")"
 has "Xorg root ищется по uid 0" "-u 0 -x Xorg" "$(cat "$FAKE/pgrep.log")"
-has "подтверждение authority — по unix:0" "-display unix:0" "$(cat "$FAKE/xdpyinfo.log")"
+has "подтверждение authority — по unix/:0" "-display unix/:0" "$(cat "$FAKE/xdpyinfo.log")"
 eq "зонд SO_PEERCRED ничего не пишет в сокет X" "" "$(cat "$FAKE/written" 2>/dev/null)"
 xs _xs_peer_held 0 "$XPID" "$ME"
 eq "_xs_peer_held: оба слушателя X0 — у Xorg" 0 "$RC"
@@ -849,7 +851,7 @@ echo "== SDDM: authority сеанса — /tmp/xauth_* пользователя 
 # (not readable by the user) and gives the session XAUTHORITY=/tmp/xauth_XXXXXX,
 # 0600, owned by the user. /tmp is everyone's: the file counts only when it is
 # a regular file (not a link) of the session's uid, readable by nobody else,
-# and it opens the display over unix:N.
+# and it opens the display over unix/:N.
 # sddm_auth <name> <display>: alice's /tmp/xauth_<name>, 0600; it opens <display>.
 sddm_auth(){ mkdir -p "$ROOT/tmp"; : > "$ROOT/tmp/xauth_$1"; chmod 600 "$ROOT/tmp/xauth_$1"; echo "$ROOT/tmp/xauth_$1" > "$FAKE/x.$2"; }
 new_root
@@ -859,7 +861,7 @@ sddm_auth AbC123 :0
 xs xs_find_authority alice :0
 eq "SDDM /tmp/xauth_* — код 0" 0 "$RC"
 eq "SDDM /tmp/xauth_*" "$ROOT/tmp/xauth_AbC123" "$OUT"
-has "SDDM: проверено по unix:0" "$ROOT/tmp/xauth_AbC123 -display unix:0" "$(cat "$FAKE/xdpyinfo.log")"
+has "SDDM: проверено по unix/:0" "$ROOT/tmp/xauth_AbC123 -display unix/:0" "$(cat "$FAKE/xdpyinfo.log")"
 for c in symlink foreign 644 640 604 dir noopen; do
     new_root
     sddm_auth AbC123 :0
@@ -1103,7 +1105,7 @@ echo "$ROOT/run/user/$ME/gdm/Xauthority" > "$FAKE/x.:1"
 xs xs_find_authority alice :1
 eq "gdm Xauthority — код 0" 0 "$RC"
 eq "gdm Xauthority" "$ROOT/run/user/$ME/gdm/Xauthority" "$OUT"
-has "сначала ~/.Xauthority" "$ROOT/home/alice/.Xauthority -display unix:1" "$(head -1 "$FAKE/xdpyinfo.log")"
+has "сначала ~/.Xauthority" "$ROOT/home/alice/.Xauthority -display unix/:1" "$(head -1 "$FAKE/xdpyinfo.log")"
 new_root
 mkdir -p "$ROOT/run/lightdm/alice"
 : > "$ROOT/run/lightdm/alice/xauthority"

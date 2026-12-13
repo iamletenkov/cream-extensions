@@ -284,7 +284,7 @@ log_info "дисплей $DISPLAY_NUM, authority $AUTH"
 # goes to TCP: x11rb, libxcb and python-xlib of Selkies read it (measured on
 # Jetson Nano 2026-11-22: capture, xdpyinfo); Selkies' own x_display_socket
 # does not, but it serves only its Wayland backend. The search and the
-# watcher ask over unix:N (xdpyinfo, Xlib). SELKIES_DISPLAY is ":N" — Selkies
+# watcher ask over unix/:N (xdpyinfo, Xlib). SELKIES_DISPLAY is ":N" — Selkies
 # does not read it.
 export DISPLAY="unix/$DISPLAY_NUM" XAUTHORITY="$AUTH" SELKIES_DISPLAY="$DISPLAY_NUM"
 export HOME="$HOME_OF_USER" USER="$USERNAME"
@@ -376,9 +376,9 @@ misses=0
 x_sock="${DISPLAY_NUM#:}"; x_sock="$R/tmp/.X11-unix/X${x_sock%%.*}"
 while kill -0 "$child" 2>/dev/null; do
     sleep 10 & wait $!
-    # unix:N: with the session gone libxcb would fall back to TCP 6000+N, where
+    # Use the same Unix-only display. With :N and the session gone libxcb would fall back to TCP 6000+N, where
     # anyone may listen, and hand it the cookie (lib/x-session.sh).
-    if [[ -r "$AUTH" ]] && xdpyinfo -display "unix$DISPLAY_NUM" >/dev/null 2>&1; then
+    if [[ -r "$AUTH" ]] && xdpyinfo -display "$DISPLAY" >/dev/null 2>&1; then
         misses=0
     else
         misses=$((misses + 1))

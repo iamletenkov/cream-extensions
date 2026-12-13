@@ -127,7 +127,7 @@ x0srv() {
 echo "== манифест и раскладка =="
 eq "schema" cream/v1 "$(mf 'm["schema"]')"
 eq "name" selkies "$(mf 'm["name"]')"
-eq "версия 7.1.1 (DISPLAY=unix/:N — без отката на TCP)" 7.1.1 "$(mf 'm["version"]')"
+eq "версия 7.1.2 (X11 на Debian 13)" 7.1.2 "$(mf 'm["version"]')"
 eq "SELKIES_USER: имя, пусто — cloud-user" "re:^[a-z_][a-z0-9_-]{0,31}\$||True" \
     "$(mf '(lambda k: k["type"] + "|" + k["default"] + "|" + str(k.get("empty")))(m["config"]["keys"]["SELKIES_USER"])')"
 eq "SELKIES_DISPLAY: auto или :N, умолчание auto" "re:^(auto|:[0-9]+(\.[0-9]+)?)\$|auto|True" \
@@ -929,7 +929,7 @@ wr_root; seat0 2 alice x11 :1
 run_wrapper "SELKIES_BASIC_AUTH_PASSWORD=$PW" SELKIES_DISPLAY=:0
 check "сохранённое :0 не меняется" grep -qx 'DISPLAY=unix/:0' "$FAKE/selkies.env"
 check "жёсткий :0 — SELKIES_DISPLAY=:0" grep -qx 'SELKIES_DISPLAY=:0' "$FAKE/selkies.env"
-check "жёсткий :0 — authority проверена по unix:0" grep -qx -- '-display unix:0' "$FAKE/xdpyinfo.argv"
+check "жёсткий :0 — authority проверена по unix/:0" grep -qx -- '-display unix/:0' "$FAKE/xdpyinfo.argv"
 wr_root
 run_wrapper "SELKIES_BASIC_AUTH_PASSWORD=$PW" 'SELKIES_DISPLAY=:0;x'; eq "негодный SELKIES_DISPLAY — 78" 78 "$?"
 check_not "selkies не запущен" test -e "$FAKE/selkies.env"
@@ -1027,17 +1027,18 @@ eq "authority не открывает — на 0, 5 и 10 минуте" 3 "$(gre
 eq "путь logind — на 0, 5, 10 минуте и раз при находке" 4 "$(grep -c 'logind Display' "$ROOT/out")"
 eq "строка ожидания — на 0, 5 и 10 минуте" 3 "$(grep -c 'жду X-сессию' "$ROOT/out")"
 
-echo "== run-selkies.sh: xdpyinfo — только unix:N, без отката на TCP 6000+N =="
+echo "== run-selkies.sh: xdpyinfo — только unix/:N, без отката на TCP 6000+N =="
 # With no unix listener libxcb goes to 127.0.0.1:6000+N, where anyone may
 # listen, and hands it the cookie — the search and the watcher of the session
-# connect to unix:N. Selkies lives until the watcher has asked once.
+# connect to unix/:N. Selkies lives until the watcher has asked once.
 wr_root
 ht_fake xdpyinfo 'printf "%s\n" "$*" >> "$FAKE/xdpyinfo.args"; [[ -e "$FAKE/selkies.env" ]] && : > "$FAKE/stop"; exit 0'
 printf '#!/usr/bin/env bash\n[[ "${1-}" == --help ]] && exit 0\nenv > %q\nfor _ in $(seq 200); do [[ -e %q ]] && exit 0; /usr/bin/sleep 0.05; done\nexit 0\n' \
     "$FAKE/selkies.env" "$FAKE/stop" > "$ROOT/opt/selkies/$VER/usr/conda/bin/selkies"
 run_wrapper "SELKIES_BASIC_AUTH_PASSWORD=$PW"
 check "сторож сеанса спросил xdpyinfo при живом Selkies" test -e "$FAKE/stop"
-check "xdpyinfo — unix:0" grep -qx -- '-display unix:0' "$FAKE/xdpyinfo.args"
+check "xdpyinfo — unix/:0" grep -qx -- '-display unix/:0' "$FAKE/xdpyinfo.args"
+check_not "каждый запрос, включая сторож, строго по unix/:0" grep -vxq -- "-display unix/:0" "$FAKE/xdpyinfo.args"
 check_not "xdpyinfo без :N (TCP-откат)" grep -qE -- '-display :' "$FAKE/xdpyinfo.args"
 
 echo "== run-selkies.sh: сторож — файла сокета X<N> нет, Selkies гаснет сразу =="

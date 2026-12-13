@@ -43,7 +43,7 @@ Leader X11-сеанса пользователя на seat0 по logind, а ег
 зонд на `perl` ничего не пишет в сокет; `perl-base` в Debian и Ubuntu есть всегда).
 Без сеанса пользователя (запасной путь `:0`) Xorg от root не берётся.
 Дисплей ещё подтверждает собственная authority пользователя (у SDDM — `/tmp/xauth_*`,
-только его uid и права `0600`) — по `unix:N`, без отката на TCP ([`lib/x-session.sh`](../../../lib/x-session.sh)). Selkies получает
+только его uid и права `0600`) — по `unix/:N`, без отката на TCP ([`lib/x-session.sh`](../../../lib/x-session.sh)). Selkies получает
 `DISPLAY=unix/:N` — только unix-сокет `X<N>`, без отката на TCP. Не `unix:N`
 (5.25.0–5.28.0): захват X11 в pixelflux его не разбирает — видео нет. Не `:N`
 (selkies 7.0.3–7.1.0): клиент `:N` без unix-слушателя `X<N>` уходит на TCP
@@ -283,7 +283,7 @@ sudo cream set selkies SELKIES_USER=<кто входит на экран>  # е�
   другого консольного пользователя) или машина без `perl` — дисплей не доказать. Обход — сознательно
   `sudo cream set selkies SELKIES_DISPLAY=:N`.
 - **Жёсткий `SELKIES_DISPLAY=:N` и `Display` из logind — без привязки к Xorg** (как в
-  5.x; authority проверяется по `unix:N`): на `:N` без X-сервера wild-cookie GDM получит тот, кто
+  5.x; authority проверяется по `unix/:N`): на `:N` без X-сервера wild-cookie GDM получит тот, кто
   займёт `@/tmp/.X11-unix/X<N>`. Жёсткий `:N` — только там, где на нём гарантированно
   X-сервер пользователя. Подробнее —
   [#139](https://github.com/iamletenkov/cream-extensions/issues/139),
