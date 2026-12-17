@@ -27,7 +27,8 @@
 #             machine-id, state, tokens, domain, last-good.json — Р4 revised 2026-10-23).
 schema: cream/v1
 name: stvor-agent-openwrt
-version: 1.8.6
+version: 1.8.7
+# 1.8.7: пин tar.gz stvor-agent 5.19.3.
 # 1.8.6: пин tar.gz stvor-agent 5.19.2.
 # 1.8.5: пин tar.gz stvor-agent 5.19.1.
 # 1.8.4: пин tar.gz stvor-agent 5.19.0.
