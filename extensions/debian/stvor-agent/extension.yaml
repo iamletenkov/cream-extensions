@@ -5,7 +5,8 @@
 # file goes away on `cream remove stvor-agent`).
 schema: cream/v1
 name: stvor-agent
-version: 4.8.8
+version: 4.8.9
+# 4.8.9: пин пакета stvor-agent 5.20.0.
 # 4.8.8: пин пакета stvor-agent 5.19.4.
 # 4.8.7: пин пакета stvor-agent 5.19.3.
 # 4.8.6: пин пакета stvor-agent 5.19.2.
